@@ -111,7 +111,14 @@ impl Session {
             colors: Arc::new(Mutex::new(theme::palette())),
         };
         let shell = if cfg.shell.is_empty() {
-            std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into())
+            #[cfg(windows)]
+            {
+                std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into())
+            }
+            #[cfg(not(windows))]
+            {
+                std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into())
+            }
         } else {
             cfg.shell.clone()
         };
@@ -694,6 +701,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn real_pty_scrollback_search_resize_and_exit() {
         let tmp = tempfile::tempdir().unwrap();
@@ -737,6 +745,80 @@ mod tests {
         session.input(b"printf '\\033[?1049h\\033[31mRED\\033[0m'\r".to_vec());
         wait(&|| session.term.lock().mode().contains(TermMode::ALT_SCREEN));
         session.input(b"printf '\\033[?1049l'; exit\r".to_vec());
+        wait(&|| session.exited());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn real_pty_scrollback_search_resize_and_exit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg = Settings {
+            shell: "powershell.exe".into(),
+            ..Default::default()
+        };
+        let (session, _rx) = Session::start(1, 1, &cfg, tmp.path(), None).unwrap();
+        let wait = |predicate: &dyn Fn() -> bool| {
+            for _ in 0..500 {
+                if predicate() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            panic!("terminal timed out {:?}", session.screen());
+        };
+        session.input(
+            b"Write-Output ('ax'+'on-pty'); (Get-Location).Path; Write-Output ($Host.UI.RawUI.WindowSize.Height.ToString() + ' ' + $Host.UI.RawUI.WindowSize.Width.ToString())\r".to_vec(),
+        );
+        wait(&|| session.screen().contains("axon-pty") && session.screen().contains("14 100"));
+        assert!(session.screen().contains(tmp.path().to_str().unwrap()));
+        session
+            .proxy
+            .sender
+            .get()
+            .unwrap()
+            .send(Msg::Resize(WindowSize {
+                num_cols: 83,
+                num_lines: 21,
+                cell_width: 9,
+                cell_height: 20,
+            }))
+            .unwrap();
+        session.input(
+            b"1..30 | ForEach-Object { $_ }; Write-Output ($Host.UI.RawUI.WindowSize.Height.ToString() + ' ' + $Host.UI.RawUI.WindowSize.Width.ToString())\r".to_vec(),
+        );
+        wait(&|| session.screen().contains("21 83"));
+        assert!(session.find("axon-pty"));
+        assert_eq!(
+            session.term.lock().selection_to_string().as_deref(),
+            Some("axon-pty")
+        );
+        assert!(session.term.lock().grid().display_offset() > 0);
+        session.input(
+            b"$e=[char]27; Write-Host -NoNewline ($e+'[?1049h'+$e+'[31mRED'+$e+'[0m')\r".to_vec(),
+        );
+        wait(&|| session.term.lock().mode().contains(TermMode::ALT_SCREEN));
+        session.input(b"$e=[char]27; Write-Host -NoNewline ($e+'[?1049l'); exit\r".to_vec());
+        wait(&|| session.exited());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn default_shell_opens_working_terminal() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg = Settings::default();
+        let (session, _rx) = Session::start(1, 1, &cfg, tmp.path(), None).unwrap();
+        let wait = |predicate: &dyn Fn() -> bool| {
+            for _ in 0..500 {
+                if predicate() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            panic!("terminal timed out {:?}", session.screen());
+        };
+        session.input(b"echo ax^on-pty\r".to_vec());
+        wait(&|| session.screen().contains("axon-pty"));
+        session.input(b"exit\r".to_vec());
         wait(&|| session.exited());
     }
 }
