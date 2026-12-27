@@ -1,5 +1,17 @@
 # AXON 0.1.0 development report
 
+## Windows PTY check · 2026-12-27
+
+PowerShell expanded an 8.3 alias and ConPTY wrapped a long working directory.
+The old search marker also matched a directory in the prompt. The Windows test
+now compares canonical paths and searches for a marker containing a colon.
+On Windows, the phase 3 fix passed four runs each with the default temp path,
+a path containing the old marker, its short alias, a longer path with spaces
+and its short alias. `cargo test --locked --workspace` passed 53 tests on
+f12f121 plus the fix and 56 with local phase 4 changes. Both runs had zero
+failures and one existing Harper server ignore. The original CI log lacked
+screen contents. A hosted rerun is pending.
+
 This local development release runs on the tested Arch Linux desktop. It is suitable for evaluating real notebooks on copies of your files. The complete research IDE described in the brief remains unfinished.
 
 ## Local progress check · 2026-12-25

@@ -767,10 +767,23 @@ mod tests {
             panic!("terminal timed out {:?}", session.screen());
         };
         session.input(
-            b"Write-Output ('ax'+'on-pty'); (Get-Location).Path; Write-Output ($Host.UI.RawUI.WindowSize.Height.ToString() + ' ' + $Host.UI.RawUI.WindowSize.Width.ToString())\r".to_vec(),
+            b"Write-Output ('ax'+'on-pty:cwd'); (Get-Location).Path; Write-Output ($Host.UI.RawUI.WindowSize.Height.ToString() + ' ' + $Host.UI.RawUI.WindowSize.Width.ToString())\r".to_vec(),
         );
-        wait(&|| session.screen().contains("axon-pty") && session.screen().contains("14 100"));
-        assert!(session.screen().contains(tmp.path().to_str().unwrap()));
+        // The prompt can contain the search text. A colon cannot occur in a directory name.
+        const MARKER: &str = "axon-pty:cwd";
+        wait(&|| {
+            let screen = session.screen();
+            screen.contains(MARKER) && screen.lines().any(|line| line == "14 100")
+        });
+        // PowerShell expands short paths and ConPTY can wrap the printed directory.
+        let screen = session.screen();
+        let (_, output) = screen.split_once(MARKER).unwrap();
+        let (cwd, _) = output.split_once("\n14 100").unwrap();
+        assert_eq!(
+            std::fs::canonicalize(cwd.replace('\n', "")).unwrap(),
+            tmp.path().canonicalize().unwrap(),
+            "unexpected working directory: {screen:?}"
+        );
         session
             .proxy
             .sender
@@ -787,10 +800,10 @@ mod tests {
             b"1..30 | ForEach-Object { $_ }; Write-Output ($Host.UI.RawUI.WindowSize.Height.ToString() + ' ' + $Host.UI.RawUI.WindowSize.Width.ToString())\r".to_vec(),
         );
         wait(&|| session.screen().contains("21 83"));
-        assert!(session.find("axon-pty"));
+        assert!(session.find(MARKER));
         assert_eq!(
             session.term.lock().selection_to_string().as_deref(),
-            Some("axon-pty")
+            Some(MARKER)
         );
         assert!(session.term.lock().grid().display_offset() > 0);
         session.input(

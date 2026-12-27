@@ -2,6 +2,9 @@
 
 A checked task describes a delivered path. Remaining work under each phase includes acceptance checks that have not been demonstrated.
 
+- [ ] Verify the locally tested Windows PTY fix on GitHub Actions and confirm
+  the Linux job stays green before closing Windows phase 3.
+
 **First priority** is preventing silent overwrites during simultaneous saves. [The local probe](PROGRESS.md#local-progress-check--2026-12-25) reproduced the race with two writers.
 
 ## 0–1 · Native foundation
