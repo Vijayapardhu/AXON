@@ -8,6 +8,26 @@ use std::{
     thread,
 };
 
+pub fn venv_bin(root: &Path) -> PathBuf {
+    root.join(if cfg!(windows) { "Scripts" } else { "bin" })
+}
+
+pub fn venv_python(root: &Path) -> PathBuf {
+    venv_bin(root).join(if cfg!(windows) {
+        "python.exe"
+    } else {
+        "python"
+    })
+}
+
+pub fn python_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut command = Command::new(program);
+    if cfg!(windows) {
+        command.args(["-X", "utf8"]);
+    }
+    command
+}
+
 pub fn bridge_python() -> PathBuf {
     if let Some(path) = std::env::var_os("AXON_PYTHON") {
         return path.into();
@@ -15,19 +35,23 @@ pub fn bridge_python() -> PathBuf {
     let exe = std::env::current_exe().unwrap_or_default();
     if let Some(bin) = exe.parent() {
         if bin.ends_with("target/debug") || bin.ends_with("target/release") {
-            let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".venv/bin/python");
+            let dev = venv_python(&Path::new(env!("CARGO_MANIFEST_DIR")).join(".venv"));
             if dev.is_file() {
                 return dev;
             }
         }
         if let Some(prefix) = bin.parent() {
-            let venv = prefix.join("share/axon/venv/bin/python");
+            let venv = venv_python(&prefix.join("share/axon/venv"));
             if venv.is_file() {
                 return venv;
             }
         }
     }
-    "python3".into()
+    if cfg!(windows) {
+        "python".into()
+    } else {
+        "python3".into()
+    }
 }
 
 pub fn worker(dir: &Path, tx: Sender<V>, rx: Receiver<V>) -> Result<()> {
@@ -47,7 +71,7 @@ pub fn worker(dir: &Path, tx: Sender<V>, rx: Receiver<V>) -> Result<()> {
         include_str!("../python/training.py"),
     )?;
     std::fs::write(tmp.path().join("ml.py"), include_str!("../python/ml.py"))?;
-    let mut child = Command::new(bridge_python())
+    let mut child = python_command(bridge_python())
         .args(["-I", "-u"])
         .arg(file)
         .current_dir(dir)
@@ -106,4 +130,32 @@ pub fn launch(dir: PathBuf) -> (Sender<V>, Receiver<V>) {
         }
     });
     (send, inbox)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interpreter_paths_match_platform_virtualenv_layout() {
+        let root = Path::new("env");
+        if cfg!(windows) {
+            assert_eq!(venv_bin(root), root.join("Scripts"));
+            assert_eq!(venv_python(root), root.join("Scripts").join("python.exe"));
+        } else {
+            assert_eq!(venv_bin(root), root.join("bin"));
+            assert_eq!(venv_python(root), root.join("bin").join("python"));
+        }
+    }
+
+    #[test]
+    fn python_command_uses_utf8_mode_on_windows() {
+        let command = python_command("python");
+        let args = command.get_args().collect::<Vec<_>>();
+        if cfg!(windows) {
+            assert_eq!(args, ["-X", "utf8"]);
+        } else {
+            assert!(args.is_empty());
+        }
+    }
 }

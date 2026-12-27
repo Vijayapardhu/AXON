@@ -1,5 +1,21 @@
 # AXON 0.1.0 development report
 
+## Windows phase 4 local checks · 2026-12-27
+
+On x64 Windows, `./scripts/setup-windows.ps1` installed Python 3.13.3,
+Pyrefly 1.5.3 and Harper 3.4.0 in the development workspace. The Rust
+workspace passed 57 tests with `--include-ignored`, including the real Harper
+server. All 81 Python tests passed in 166.69 seconds, including real kernel
+interruption and PyTorch gradient comparisons. Cargo checks for all targets
+and features, Rust formatting, Ruff and ty passed. Git Bash ran both
+`scripts/smoke-edit.sh` and `scripts/smoke-plots.sh` successfully without
+interpreter overrides.
+
+The DirectX debug interface was unavailable (0x887A002D). Both native tests
+rendered successfully. Jupyter reported unencrypted loopback TCP. The Windows
+interrupt implementation depends on ipykernel's parent poller. Hosted phase 4
+checks and Windows release packaging remain unverified.
+
 ## Windows PTY check · 2026-12-27
 
 PowerShell expanded an 8.3 alias and ConPTY wrapped a long working directory.
@@ -10,7 +26,8 @@ a path containing the old marker, its short alias, a longer path with spaces
 and its short alias. `cargo test --locked --workspace` passed 53 tests on
 f12f121 plus the fix and 56 with local phase 4 changes. Both runs had zero
 failures and one existing Harper server ignore. The original CI log lacked
-screen contents. A hosted rerun is pending.
+screen contents. [Run 52040635018](https://github.com/Vijayapardhu/AXON/actions/runs/52040635018)
+passed on Windows and Linux.
 
 This local development release runs on the tested Arch Linux desktop. It is suitable for evaluating real notebooks on copies of your files. The complete research IDE described in the brief remains unfinished.
 

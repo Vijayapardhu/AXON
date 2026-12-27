@@ -28,6 +28,29 @@ def emit(event, **fields):
     print(json.dumps(dict(v=1, event=event, **fields), allow_nan=False), flush=True)
 
 
+def venv_base_python(python):
+    if os.name != "nt":
+        return None
+    exe = Path(python)
+    cfg = exe.parent.parent / "pyvenv.cfg"
+    if not cfg.is_file():
+        return None
+    values = {}
+    for line in cfg.read_text(errors="replace").splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            values[key.strip().lower()] = value.strip()
+    candidates = []
+    if values.get("executable"):
+        candidates.append(Path(values["executable"]))
+    if values.get("home"):
+        candidates.append(Path(values["home"]) / "python.exe")
+    for candidate in candidates:
+        if candidate.is_file() and candidate.resolve() != exe.resolve():
+            return candidate
+    return None
+
+
 class Bridge:
     def __init__(self):
         self.work = Queue(64)
@@ -82,10 +105,22 @@ class Bridge:
         emit("starting")
         self.directory = tempfile.TemporaryDirectory(prefix="axon-")
         base = self.directory.name
+        if os.name == "nt":
+            transport, ip, connection_file = (
+                "tcp",
+                "127.0.0.1",
+                os.path.join(base, "connection.json"),
+            )
+        else:
+            transport, ip, connection_file = (
+                "ipc",
+                base + "/socket",
+                base + "/connection.json",
+            )
         self.km = KernelManager(
-            transport="ipc",
-            ip=base + "/socket",
-            connection_file=base + "/connection.json",
+            transport=transport,
+            ip=ip,
+            connection_file=connection_file,
             cache_ports=False,
         )
         spec = self.km.kernel_spec
@@ -93,22 +128,36 @@ class Bridge:
             raise RuntimeError(
                 "No Python kernelspec available in the AXON bridge environment."
             )
-        spec.argv = [
-            python,
-            "-m",
-            "ipykernel_launcher",
-            "-f",
-            "{connection_file}",
-        ]
         env = dict(
             os.environ,
             MPLBACKEND="module://matplotlib_inline.backend_inline",
             PYTHONSAFEPATH="1",
         )
+        command = [python]
+        base = venv_base_python(python)
+        if base is not None:
+            command = [str(base)]
+            env["__PYVENV_LAUNCHER__"] = str(python)
+        if os.name == "nt":
+            # interrupt_main queues SIGINT but does not wake Windows time.sleep.
+            # Keep Jupyter's event delivery and change only the kernel-side callback.
+            command.extend(
+                [
+                    "-c",
+                    "import functools, runpy, signal; "
+                    "from ipykernel import parentpoller; "
+                    "parentpoller.interrupt_main = functools.partial(signal.raise_signal, signal.SIGINT); "
+                    "runpy.run_module('ipykernel_launcher', run_name='__main__', alter_sys=True)",
+                ]
+            )
+        else:
+            command.extend(["-m", "ipykernel_launcher"])
+        spec.argv = [*command, "-f", "{connection_file}"]
         prefix = Path(python).parent.parent
         if (prefix / "pyvenv.cfg").is_file():
             env["VIRTUAL_ENV"] = str(prefix)
-            env["PATH"] = str(prefix / "bin") + os.pathsep + env.get("PATH", "")
+            bin_dir = prefix / ("Scripts" if os.name == "nt" else "bin")
+            env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
         else:
             env.pop("VIRTUAL_ENV", None)
         self.km.start_kernel(

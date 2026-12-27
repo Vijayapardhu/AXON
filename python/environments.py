@@ -11,6 +11,8 @@ from pathlib import Path
 from jupyter_client.kernelspec import KernelSpecManager
 
 UV = shutil.which("uv")
+BIN = "Scripts" if os.name == "nt" else "bin"
+PYTHON = "python.exe" if os.name == "nt" else "python"
 BUNDLE = [
     "ipykernel>=6.29",
     "matplotlib>=3.9",
@@ -48,17 +50,24 @@ def run(args, timeout=300):
     return result.stdout
 
 
+def venv_python(root):
+    return root / BIN / PYTHON
+
+
 def discover(root, selected):
     # Never launch an interpreter found while browsing a project.
     paths = [
         selected,
-        root / ".venv/bin/python",
-        root / "venv/bin/python",
+        venv_python(root / ".venv"),
+        venv_python(root / "venv"),
         sys.executable,
     ]
     for name in ("VIRTUAL_ENV", "CONDA_PREFIX"):
         if os.environ.get(name):
-            paths.append(Path(os.environ[name]) / "bin/python")
+            prefix = Path(os.environ[name])
+            paths.append(venv_python(prefix))
+            if os.name == "nt":
+                paths.append(prefix / PYTHON)
     for folder in (
         root,
         Path.home() / ".virtualenvs",
@@ -67,16 +76,17 @@ def discover(root, selected):
         Path.home() / ".conda/envs",
     ):
         if folder.is_dir():
-            paths.extend(
-                cfg.parent / "bin/python" for cfg in folder.glob("*/pyvenv.cfg")
-            )
+            paths.extend(venv_python(cfg.parent) for cfg in folder.glob("*/pyvenv.cfg"))
             if folder != root:
-                paths.extend(folder.glob("*/bin/python"))
+                paths.extend(folder.glob(f"*/{BIN}/{PYTHON}"))
+                if os.name == "nt":
+                    paths.extend(folder.glob(f"*/{PYTHON}"))
     for spec in KernelSpecManager().get_all_specs().values():
         argv = spec["spec"].get("argv")
         if argv and spec["spec"].get("language") == "python" and os.path.isabs(argv[0]):
             paths.append(argv[0])
-    paths.append("/usr/bin/python3")
+    if os.name != "nt":
+        paths.append("/usr/bin/python3")
     if UV:
         try:
             installed = json.loads(
@@ -188,7 +198,7 @@ def perform(request):
             )
         else:
             run([exe, "-I", "-m", "venv", path])
-        exe = path / "bin/python"
+        exe = venv_python(path)
     info = probe(exe)
     if action in ("create", "install", "remove", "bundle"):
         if not info["writable"]:

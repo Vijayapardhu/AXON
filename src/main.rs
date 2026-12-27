@@ -89,7 +89,7 @@ fn default_python(s: &Settings) -> String {
         return s.python.clone();
     }
     std::env::var_os("VIRTUAL_ENV")
-        .map(|p| PathBuf::from(p).join("bin/python"))
+        .map(|p| kernel::venv_python(Path::new(&p)))
         .unwrap_or_else(kernel::bridge_python)
         .display()
         .to_string()

@@ -1,9 +1,6 @@
 //! Interpreter discovery is passive. Only explicit user actions run a selected Python.
 use super::*;
-use std::{
-    io::Write,
-    process::{Command, Stdio},
-};
+use std::{io::Write, process::Stdio};
 use ui::*;
 
 #[derive(Default)]
@@ -20,7 +17,7 @@ pub struct Manager {
 }
 
 fn operation(root: &Path, request: &V) -> anyhow::Result<V> {
-    let mut child = Command::new(kernel::bridge_python())
+    let mut child = kernel::python_command(kernel::bridge_python())
         .current_dir(root)
         .args(["-I", "-c", include_str!("../python/environments.py")])
         .stdin(Stdio::piped())
@@ -46,7 +43,17 @@ fn operation(root: &Path, request: &V) -> anyhow::Result<V> {
 }
 pub fn short(exe: &str) -> String {
     let path = Path::new(exe);
-    let root = path.parent().and_then(Path::parent);
+    let root = path.parent().and_then(|parent| {
+        if !cfg!(windows)
+            || parent
+                .file_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case("Scripts"))
+        {
+            parent.parent()
+        } else {
+            Some(parent)
+        }
+    });
     if let Some(root) = root
         && !matches!(root.to_str(), Some("/usr" | "/usr/local" | "/"))
     {
@@ -67,7 +74,15 @@ impl Axon {
             self.project
                 .roots
                 .iter()
-                .find(|r| p.starts_with(r))
+                .find(|r| {
+                    // Windows canonicalizes project roots with a verbatim prefix.
+                    // Keep the stored key intact when opening an ordinary drive path.
+                    #[cfg(windows)]
+                    if p.starts_with(dunce::simplified(r)) {
+                        return true;
+                    }
+                    p.starts_with(r)
+                })
                 .map(PathBuf::as_path)
                 .or_else(|| p.parent())
         })
@@ -610,8 +625,10 @@ async fn exercise(view: Entity<Axon>, cx: &mut AsyncWindowContext) {
         view.update(cx, |s, cx| {
             s.env_click("Use for project", w, cx);
             assert_eq!(
-                Session::load().interpreters[&root],
-                root.join(".venv/bin/python").display().to_string()
+                Session::load().interpreters[&root.canonicalize().unwrap()],
+                kernel::venv_python(&root.join(".venv"))
+                    .display()
+                    .to_string()
             );
             s.open(sample.clone(), cx)
         })
@@ -622,7 +639,9 @@ async fn exercise(view: Entity<Axon>, cx: &mut AsyncWindowContext) {
         view.update(cx, |s, cx| {
             assert_eq!(
                 s.tab().python,
-                root.join(".venv/bin/python").display().to_string()
+                kernel::venv_python(&root.join(".venv"))
+                    .display()
+                    .to_string()
             );
             assert_eq!(s.tab().book.cells.len(), 5);
             s.action("Run all", w, cx)
@@ -696,7 +715,7 @@ async fn exercise(view: Entity<Axon>, cx: &mut AsyncWindowContext) {
             s.plot_action("Close", w, cx);
             let (book, _) = read_book(&sample).unwrap();
             assert!(book.cells[4].outputs()[0]["data"]["image/png"].is_string());
-            let validation = Command::new(kernel::bridge_python())
+            let validation = kernel::python_command(kernel::bridge_python())
                 .args([
                     "-I",
                     "-c",

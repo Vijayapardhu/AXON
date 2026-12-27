@@ -158,7 +158,7 @@ with torch.no_grad():
                                     .iter()
                                     .any(|o| o["data"]["image/png"].is_string())
                             );
-                            let status = std::process::Command::new(kernel::bridge_python())
+                            let status = kernel::python_command(kernel::bridge_python())
                                 .args([
                                     "-I",
                                     "-c",
@@ -172,7 +172,7 @@ with torch.no_grad():
                                 .unwrap();
                             assert!(status.success());
                             if let Some(python) = std::env::var_os("AXON_JUPYTER_TEST_PYTHON") {
-                                let status = std::process::Command::new(python)
+                                let status = kernel::python_command(python)
                                     .args(["-I", "-c", include_str!("../scripts/reopen.py")])
                                     .arg(&path)
                                     .status()

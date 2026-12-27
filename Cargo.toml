@@ -32,6 +32,8 @@ alacritty_terminal = "0.26.0"
 rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
+dunce = "1.0.5"
+url = "2.5"
 windows-sys = { version = "=0.61.2", features = [
     "Wdk_Foundation",
     "Wdk_Storage_FileSystem",

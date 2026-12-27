@@ -1,7 +1,8 @@
 import json
-import select
+import queue
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import psutil
@@ -11,18 +12,41 @@ import pytest
 @pytest.fixture
 def kernel(tmp_path):
     p = subprocess.Popen(
-        [sys.executable, "-u", "-I", str(Path(__file__).parents[1] / "bridge.py")],
+        [
+            sys.executable,
+            "-X",
+            "utf8",
+            "-u",
+            "-I",
+            str(Path(__file__).parents[1] / "bridge.py"),
+        ],
         cwd=tmp_path,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         bufsize=0,
     )
+    lines = queue.Queue()
+
+    def read_stdout():
+        for line in p.stdout:
+            lines.put(line)
+        lines.put(None)
+
+    threading.Thread(target=read_stdout, daemon=True).start()
 
     def send(cmd="run", code="", **kw):
         p.stdin.write(
             (
                 json.dumps(
-                    dict(cmd=cmd, code=code, key="x", v=1, python=sys.executable, **kw)
+                    dict(
+                        cmd=cmd,
+                        code=code,
+                        key="x",
+                        v=1,
+                        python=sys.executable,
+                        **kw,
+                    ),
+                    ensure_ascii=False,
                 )
                 + "\n"
             ).encode()
@@ -32,8 +56,12 @@ def kernel(tmp_path):
     def until(event="done"):
         out = []
         while True:
-            assert select.select([p.stdout], [], [], 40)[0], out
-            item = json.loads(p.stdout.readline())
+            try:
+                line = lines.get(timeout=40)
+            except queue.Empty:
+                pytest.fail(f"bridge timed out: {out}")
+            assert line is not None, out
+            item = json.loads(line)
             out.append(item)
             if item["event"] == event:
                 return out
@@ -77,6 +105,13 @@ def test_real(kernel):
     assert not psutil.pid_exists(pid)
     send(code="2+2")
     assert until()[-1]["status"] == "ok"
+
+
+def test_unicode_stdio(kernel):
+    send, until = kernel
+    send(code="π = 'café 漢字'; print(π)")
+    texts = [e["output"]["text"] for e in until() if e.get("event") == "output"]
+    assert any("café 漢字" in text for text in texts)
 
 
 def test_lens(kernel):

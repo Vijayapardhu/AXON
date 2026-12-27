@@ -140,10 +140,11 @@ impl Session {
         {
             opts.env
                 .insert("VIRTUAL_ENV".into(), prefix.display().to_string());
+            let separator = if cfg!(windows) { ';' } else { ':' };
             opts.env.insert(
                 "PATH".into(),
                 format!(
-                    "{}:{}",
+                    "{}{separator}{}",
                     bin.display(),
                     std::env::var("PATH").unwrap_or_default()
                 ),
@@ -812,6 +813,40 @@ mod tests {
         wait(&|| session.term.lock().mode().contains(TermMode::ALT_SCREEN));
         session.input(b"$e=[char]27; Write-Host -NoNewline ($e+'[?1049l'); exit\r".to_vec());
         wait(&|| session.exited());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn project_terminal_inherits_the_selected_virtual_environment() {
+        let root = tempfile::tempdir().unwrap();
+        let env = root.path().join(".venv");
+        std::fs::create_dir_all(env.join("Scripts")).unwrap();
+        std::fs::write(env.join("pyvenv.cfg"), "").unwrap();
+        let scripts = env.join("Scripts");
+        let exe = scripts.join("python.exe");
+        std::fs::write(&exe, "").unwrap();
+        let exe = exe.to_string_lossy().into_owned();
+        let cfg = Settings {
+            shell: "powershell.exe".into(),
+            ..Default::default()
+        };
+        let (session, _rx) = Session::start(1, 1, &cfg, root.path(), Some(&exe)).unwrap();
+        session.input(
+            b"Write-Output $env:VIRTUAL_ENV; Write-Output ($env:PATH.Split(';')[0]); exit\r"
+                .to_vec(),
+        );
+        let env_text = env.to_string_lossy().into_owned();
+        let scripts_text = scripts.to_string_lossy().into_owned();
+        let mut screen = String::new();
+        for _ in 0..500 {
+            screen = session.screen();
+            let lines = screen.lines().map(str::trim).collect::<Vec<_>>();
+            if lines.contains(&env_text.as_str()) && lines.contains(&scripts_text.as_str()) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("terminal did not inherit the virtual environment:\n{screen}");
     }
 
     #[cfg(windows)]
