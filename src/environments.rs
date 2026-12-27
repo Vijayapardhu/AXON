@@ -583,6 +583,10 @@ async fn exercise(view: Entity<Axon>, cx: &mut AsyncWindowContext) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("training-lab");
     fs::create_dir(&root).unwrap();
+    #[cfg(windows)]
+    let expected_root = dunce::canonicalize(&root).unwrap();
+    #[cfg(not(windows))]
+    let expected_root = root.clone();
     let sample = root.join("training.ipynb");
     fs::write(&sample, include_bytes!("../examples/plots.ipynb")).unwrap();
     cx.update(|w, cx| {
@@ -626,7 +630,7 @@ async fn exercise(view: Entity<Axon>, cx: &mut AsyncWindowContext) {
             s.env_click("Use for project", w, cx);
             assert_eq!(
                 Session::load().interpreters[&root.canonicalize().unwrap()],
-                kernel::venv_python(&root.join(".venv"))
+                kernel::venv_python(&expected_root.join(".venv"))
                     .display()
                     .to_string()
             );
@@ -639,7 +643,7 @@ async fn exercise(view: Entity<Axon>, cx: &mut AsyncWindowContext) {
         view.update(cx, |s, cx| {
             assert_eq!(
                 s.tab().python,
-                kernel::venv_python(&root.join(".venv"))
+                kernel::venv_python(&expected_root.join(".venv"))
                     .display()
                     .to_string()
             );

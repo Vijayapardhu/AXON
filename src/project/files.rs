@@ -6,6 +6,8 @@ use rustix::fs::{CWD, RenameFlags, renameat_with};
 
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub(crate) use windows::expand_short_path;
 
 pub fn notebook(path: &Path) -> bool {
     path.extension()

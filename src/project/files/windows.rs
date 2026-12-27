@@ -200,6 +200,28 @@ fn extended_path(path: &Path) -> io::Result<Vec<u16>> {
     ))
 }
 
+// Use the same spelling as the project root, without resolving symlinks.
+pub(crate) fn expand_short_path(path: std::path::PathBuf) -> io::Result<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::Storage::FileSystem::GetLongPathNameW;
+
+    if !path.as_os_str().as_encoded_bytes().contains(&b'~') {
+        return Ok(path);
+    }
+    let input = extended_path(&path)?;
+    let mut output = vec![0u16; 32768];
+    // SAFETY: extended_path NUL-terminates the input. The buffer size is in UTF-16 units.
+    let len = unsafe { GetLongPathNameW(input.as_ptr(), output.as_mut_ptr(), output.len() as u32) }
+        as usize;
+    if len == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if len >= output.len() {
+        return Err(io::Error::other("Expanded Windows path is too long"));
+    }
+    Ok(std::ffi::OsString::from_wide(&output[..len]).into())
+}
+
 pub(super) fn relocate(from: &Path, to: &Path) -> anyhow::Result<()> {
     use anyhow::Context as _;
     let from = extended_path(from)?;

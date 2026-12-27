@@ -148,6 +148,14 @@ impl Axon {
             issues: vec![],
         };
         for path in paths {
+            #[cfg(windows)]
+            let path = match project::files::expand_short_path(path) {
+                Ok(path) => path,
+                Err(e) => {
+                    this.message = format!("Cannot expand Windows path • {e}");
+                    continue;
+                }
+            };
             match read_book(&path) {
                 Ok((b, bytes)) => this.add(b, Some(path), Some(bytes)),
                 Err(e) => this.message = format!("{} • {e}", path.display()),
@@ -303,6 +311,15 @@ impl Axon {
         }
     }
     fn open(&mut self, p: PathBuf, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        let p = match project::files::expand_short_path(p) {
+            Ok(path) => path,
+            Err(e) => {
+                self.message = format!("Cannot expand Windows path • {e}");
+                cx.notify();
+                return;
+            }
+        };
         if let Some(i) = self.tabs.iter().position(|t| t.path.as_ref() == Some(&p)) {
             self.active = i;
             self.reveal_tab(cx);
