@@ -1,6 +1,8 @@
 use super::*;
 pub const COMMANDS: &[&str] = &[
     "New",
+    #[cfg(windows)]
+    "Get started",
     "Open",
     "Open folder",
     "Add folder to workspace",
@@ -96,6 +98,8 @@ pub const COMMANDS: &[&str] = &[
     "Paste terminal",
     "Icon theme",
     "Color theme",
+    #[cfg(windows)]
+    "Accent color",
     "Syntax colors",
     "Font family",
     "Font size",
@@ -141,6 +145,30 @@ pub const COMMANDS: &[&str] = &[
     "Export PNG",
     "Export graph",
     "Statistics",
+    "Colab: Import notebook from Google Drive",
+    "Colab: Upload active tab as a new Drive copy",
+    "Colab: Open in browser",
+    #[cfg(windows)]
+    "Colab: Remember Drive sign-in",
+    #[cfg(windows)]
+    "Colab: Remember runtime sign-in",
+    #[cfg(windows)]
+    "Colab: Forget Google sign-ins",
+    "Colab: Start two-way Drive sync",
+    "Colab: Stop Drive sync",
+    #[cfg(windows)]
+    "Colab: Choose runtime",
+    #[cfg(windows)]
+    "Colab: Check runtime and GPU eligibility",
+    "Colab: Connect existing GPU",
+    "Colab: Provision GPU",
+    "Colab: Run cell on GPU",
+    "Colab: Upload tab to runtime",
+    "Colab: Download runtime file",
+    #[cfg(not(windows))]
+    "Colab: Disconnect GPU",
+    #[cfg(windows)]
+    "Colab: Disconnect runtime",
 ];
 
 impl Axon {
@@ -198,6 +226,8 @@ impl Axon {
             }
         });
         self.dialog = Some(Prompt {
+            cloud_job: None,
+            upload: None,
             comparison: None,
             kind: kind.into(),
             field,
@@ -290,6 +320,49 @@ impl Axon {
             self.current().editing = false;
         }
         match kind {
+            #[cfg(windows)]
+            "Get started" if d.options.contains(&value) => {
+                let (intro, code) = match value.as_str() {
+                    "Python basics" => (
+                        "Change the name and run the next cell.",
+                        "name = 'Ada'\nprint(f'Hello, {name}!')",
+                    ),
+                    "Explore data" => (
+                        "Add a score to the list. How does the mean change?",
+                        "scores = [72, 84, 90]\nprint('Mean:', sum(scores) / len(scores))",
+                    ),
+                    "Draw a plot" => (
+                        "Requires Matplotlib. Try changing the heights.",
+                        "import matplotlib.pyplot as plt\nplt.bar(['A', 'B', 'C'], [3, 7, 5])\nplt.show()",
+                    ),
+                    _ => return self.action(&value, w, cx),
+                };
+                let mut book = Book::default();
+                book.cells = vec![
+                    Cell::new(
+                        "markdown",
+                        &format!(
+                            "# {value}\n\n{intro}\n\nSelect the code cell and press Ctrl+Enter. Use Ctrl+S to save a copy."
+                        ),
+                    ),
+                    Cell::new("code", code),
+                ];
+                self.add(book, None, None);
+                self.dirty(self.active, cx);
+                self.focus.focus(w, cx);
+            }
+            _ if d.cloud_job.is_some() => {
+                if d.options.is_empty() || d.options.contains(&value) {
+                    self.cloud_submit(d.cloud_job.unwrap(), value, w, cx);
+                }
+            }
+            colab::CONFIRM => {
+                if let Some(upload) = d.upload
+                    && value == upload.confirmation()
+                {
+                    self.drive_transfer(Some(upload), None, cx);
+                }
+            }
             k if k.starts_with("Git ")
                 && (k == "Git create branch" || d.options.contains(&value)) =>
             {
@@ -470,6 +543,8 @@ impl Axon {
             "Find in terminal" | "Paste multiple lines?" => {
                 self.terminal_submit(kind, value, w, cx)
             }
+            #[cfg(windows)]
+            "Accent color" => self.appearance(kind, value, w, cx),
             "Icon theme" | "Color theme" | "Font family" | "Font size" | "Cell corners"
             | "Terminal shell" => self.appearance(kind, value, w, cx),
             _ => {}
@@ -592,7 +667,7 @@ impl Axon {
                 "r" => self.action("Reveal active file", w, cx),
                 "p" => {
                     if let Some(path) = self.tab().path.clone() {
-                        cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_string()))
+                        cx.write_to_clipboard(ClipboardItem::new_string(ui::display_path(&path)))
                     }
                 }
                 "s" => self.action("Save all", w, cx),
@@ -866,6 +941,10 @@ impl Axon {
         }
     }
     pub fn run_indices(&mut self, indices: Vec<usize>, mode: &str, cx: &mut Context<Self>) {
+        if self.tab().colab_run {
+            self.message = "Choose Local for this analysis action.".into();
+            return;
+        }
         let lens = &self.tab().lens;
         let watch = if self.right
             && lens.page == 0
@@ -968,6 +1047,47 @@ impl Axon {
             .unwrap_or_default();
         self.message.clear();
         self.project.menu = None;
+        if self.tab().colab_run {
+            match cmd {
+                "Run all"
+                | "Run above"
+                | "Run below"
+                | "Run selected"
+                | "Restart"
+                | "Restart and run all"
+                | "Interrupt"
+                | "Advance"
+                    if cmd != "Advance"
+                        || self
+                            .tab()
+                            .book
+                            .cells
+                            .get(i)
+                            .is_some_and(|c| c.kind() == "code") =>
+                {
+                    self.colab_command(cmd, w, cx);
+                    cx.notify();
+                    return;
+                }
+                "Run" | "Run insert"
+                    if self
+                        .tab()
+                        .book
+                        .cells
+                        .get(i)
+                        .is_some_and(|c| c.kind() == "code") =>
+                {
+                    if range.len() != 1 || cmd == "Run insert" {
+                        self.message = "Select one Colab cell and press Run".into();
+                    } else {
+                        self.cloud_action("Run in Colab", w, cx);
+                    }
+                    cx.notify();
+                    return;
+                }
+                _ => {}
+            }
+        }
         if self.tab().is_text()
             && matches!(
                 cmd,
@@ -1035,6 +1155,10 @@ impl Axon {
             return;
         }
         match cmd {
+            "Colab: Import notebook from Google Drive" => self.choose_drive(false, w, cx),
+            "Colab: Upload active tab as a new Drive copy" => self.confirm_drive_upload(w, cx),
+            "Colab: Open in browser" => cx.open_url("https://colab.research.google.com/"),
+            action if action.starts_with("Colab: ") => self.cloud_action(action, w, cx),
             "Harper suggestions" => self.harper_suggestions(w, cx),
             "Markdown preview" | "Markdown preview to side" | "Markdown source" => {
                 if self.tab().is_markdown() {
@@ -1066,6 +1190,32 @@ impl Axon {
             | "Terminal actions"
             | "Select all terminal text"
             | "Paste terminal" => self.terminal_action(cmd, w, cx),
+            #[cfg(windows)]
+            "Get started" => {
+                self.message = if kernel::bridge_python().is_file() {
+                    "Choose a lesson or change where code runs.".into()
+                } else {
+                    "Run AXON Setup.exe for this Windows account, or Setup AXON.cmd for the ZIP."
+                        .into()
+                };
+                self.prompt(
+                    cmd,
+                    [
+                        "Python basics",
+                        "Explore data",
+                        "Draw a plot",
+                        "Open",
+                        "Python environment",
+                        "Colab: Choose runtime",
+                    ]
+                    .into_iter()
+                    .map(String::from)
+                    .collect(),
+                    "",
+                    w,
+                    cx,
+                )
+            }
             "New" => {
                 self.focus.focus(w, cx);
                 self.add(Book::default(), None, None)
@@ -1193,6 +1343,17 @@ impl Axon {
                 w,
                 cx,
             ),
+            #[cfg(windows)]
+            "Accent color" => self.prompt(
+                cmd,
+                theme::ACCENTS
+                    .iter()
+                    .map(|(name, _)| name.to_string())
+                    .collect(),
+                "",
+                w,
+                cx,
+            ),
             "Color theme" => self.prompt(
                 cmd,
                 theme::THEMES.iter().map(|s| s.to_string()).collect(),
@@ -1220,6 +1381,9 @@ impl Axon {
                     .collect();
                 shells.insert(0, "Use login shell".into());
                 self.prompt(cmd, shells, "", w, cx)
+            }
+            "Close tab" | "Discard tab" if self.cloud.running(self.tab().id) => {
+                self.message = "Stop the running Colab cell before closing this tab".into();
             }
             "Close tab" if self.tab().dirty => self.prompt(
                 "Close tab",

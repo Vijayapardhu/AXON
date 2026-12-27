@@ -1,5 +1,147 @@
 # AXON 0.1.0 development report
 
+## Windows dialogs, launch and installer preview
+
+The native editor smoke reproduced an outside click leaving Color theme open
+over Settings. It now checks inside clicks, topmost dismissal, Settings closure
+and a custom accent. The original executable used PE subsystem 3. The release
+and Setup.exe now use x64 GUI subsystem 2. The release created an AXON window
+in an isolated workspace and closed cleanly. UI smoke builds retain console logs.
+
+Clippy passed, 60 Rust tests passed and 10 real bridge tests passed, including
+interrupt and restart. Windows Installer verified the preview MSI. Its 21 files
+and two shortcut records were enumerated. The setup resources matched the MSI,
+uv and Python project inputs. The eight examples matched the Git archive.
+No installation, UAC, download, shortcut creation, upgrade or removal was tested
+on a live system. The executables are unsigned.
+
+## Phase 7 live checks and Phase 8 Windows onboarding
+
+AXON's helpers reported the Free plan and listed two entries in /content on an existing CPU.
+Google rejected a second CPU with TOO_MANY_ACTIVE_RUNTIMES. Assignments stayed unchanged.
+Shutdown has simulated coverage only. One synthetic Drive notebook synced both ways,
+rejected a stale write and preserved revision 4 on local readback.
+
+In an isolated Windows build, Clippy passed and 60 Rust tests passed.
+The editor smoke selected all three lessons through Commands and checked unsaved
+tabs with empty queues. Cancelling guided setup in a staged folder with spaces
+created no virtual environment. A clean-machine install is still unverified.
+
+## Phase 6 live verification and Phase 7 cloud controls
+
+The helper attached to an existing Colab CPU and started a fresh kernel.
+Sequential synthetic cells returned 45 and 90. Interrupt raised
+KeyboardInterrupt, then the previous value was still 45. Restart cleared
+the variable, the next calculation returned 285 and Matplotlib delivered
+a 229,628-pixel PNG. The live test used helper requests. The native Run all
+queue was tested separately with fixtures. No assignment was created or ended.
+
+Phase 7 adds connection duration, plan lookup, explicit runtime termination,
+the /content starting folder and revision-aware Drive status. All 43 offline
+cloud tests passed. Plan lookup and termination used simulated responses.
+The new Drive controls still need a disposable live sync test.
+
+## Colab execution controls on Windows
+
+All 41 offline cloud tests passed. A local Jupyter kernel behind a test
+adapter returned 45 and 90 in successive cells. Interrupt produced
+KeyboardInterrupt and preserved 45. Restart cleared that variable, producing
+NameError, and the next calculation returned 285. The Windows UI smoke used
+synthetic replies for queue cancellation, edited cells, restart and errors.
+Live Colab control requests remain unverified.
+
+## Student workflow review
+
+The Windows app displayed Offline alongside a completed Colab cell and
+showed a Matplotlib figure description instead of a plot. The helper kept
+only plain text. The review build distinguishes cloud and local controls,
+labels unsaved cloud copies and passes bounded static PNGs to the notebook
+renderer. All 37 offline cloud tests passed. Live PNG delivery, hosted
+Windows CI for this build and first-time student usability remain unverified.
+
+## Windows cloud files and default runtime
+
+The edit smoke checked the Drive and Colab views with fixtures, default
+selection across settings reads, cancelling consent and resetting consent
+on Local. Project and settings-reopen smoke checks passed. The existing
+Windows SDK diagnostic 0x887A002D also appeared. Live cloud browsing and
+repeated remote execution were not exercised in this change.
+
+## Colab execution and notebook runtime selection
+
+AXON's Python helper ran two synthetic cells on one live Tesla T4. CUDA
+sum of squares for 0 through 9 returned 285 and reusing the tensor returned
+45. The test assignment was removed and its absence verified. The Windows
+edit smoke used a fixture for runtime selection, cancellation, inline text,
+changed-source handling and switching back to Local. All 33 offline cloud
+tests passed. The new selector has not driven a live assignment.
+
+## Colab runtime eligibility on Windows
+
+A fresh helper reused the saved runtime grant. The read-only check returned
+11 configurations and one assignment. All 32 offline Drive and runtime tests
+passed. No connection, allocation, execution or shutdown was attempted.
+
+## Remembered Google sign-in on Windows
+
+All 31 offline Drive and runtime tests passed. Separate Windows processes
+saved, read and removed a synthetic Credential Manager entry. The native
+edit smoke passed with cancellation checks for all three sign-in commands.
+Live Google refresh across restarts remains unverified.
+
+## Live Drive sync helper check
+
+On one disposable Markdown notebook, Drive v3 metadata lacked a strong ETag.
+Drive v2 supplied the file ETag and SHA-256 checksum. An intentionally stale
+resumable upload initiation succeeded, so it could not validate media writes.
+The revised helper passed initial import, idle polling, conditional upload,
+readback and a second writer's edit. A stale media PUT returned HTTP 412.
+Local and remote edits together stopped sync without replacing the remote
+bytes. The test restored and verified the original content. Drive revision
+history can still contain test edits. All 26 offline Colab tests passed.
+The live test exercised the Python helper directly, outside the editor's
+15-second polling loop. No GPU was requested.
+
+## Drive sync and Colab GPU review build
+
+On Windows, 24 offline Colab tests passed with synthetic HTTP and Jupyter
+traffic. They cover separate authorization scopes, conflicting revisions,
+missing or ignored preconditions, GPU eligibility and cost confirmation,
+kernel reuse, plain text output and runtime transfers. The native edit smoke
+also confirmed that sync and GPU cost dialogs default to Cancel. No live
+Google credentials, files, GPU assignments or paid usage were involved.
+The server's handling of If-Match on Drive media updates and the Colab
+runtime proxy still require live verification.
+
+## Colab notebooks via Drive · local Windows checks
+
+The offline review build passed 60 Rust tests and 11 Drive-specific Python
+tests. The tests exercise the loopback callback, PKCE, cancellation, per-file
+scope, transfer limits, malformed replies and notebook metadata. Google endpoints
+and the browser were simulated. No live client, account, upload or hosted
+runtime was used. The editor smoke showed intermittent Markdown input and
+Shift+Enter failures. No timing or assertion changes were made to those checks.
+
+## Windows phase 5 local checks · 2026-12-27
+
+[Phase 4 CI](https://github.com/Vijayapardhu/AXON/actions/runs/52051244135)
+passed on Windows and Linux at `00a1495`. In an isolated x64 Windows checkout,
+the updated `scripts/test.sh` passed formatting, Clippy, Python lint and type
+checks, 58 Rust tests with none ignored and 81 Python tests (212.73 seconds).
+The old script looked for Ruff under `.venv/bin` on Windows.
+
+Separate local runs covered editing, plots, Explorer, Git, recovery, terminal,
+scrolling, writing, ML and the full UI with a real kernel shutdown check.
+Windows verbatim paths affected cmd.exe startup and Git comparisons. The
+native picker harness selected a temporary folder and README in the AXON
+process. It currently expects English dialog labels.
+
+The release build passed. A ZIP extracted under a path containing spaces
+launched with an isolated profile. The runtime reported CPU PyTorch 2.16.0,
+Pyrefly 1.5.3 and Harper 3.4.0. This was a development machine. A clean-machine
+install, hosted phase 5 runs and actual Windows Recycle Bin operations remain
+unverified. The Linux private D-Bus picker test was not run on Windows.
+
 ## Windows phase 4 local checks · 2026-12-27
 
 On x64 Windows, `./scripts/setup-windows.ps1` installed Python 3.13.3,

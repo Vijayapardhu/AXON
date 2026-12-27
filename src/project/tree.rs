@@ -1,5 +1,314 @@
 use super::*;
 use ui::*;
+#[cfg(windows)]
+#[derive(Default)]
+pub struct CloudBrowser {
+    source: &'static str,
+    folder: String,
+    entries: Vec<CloudItem>,
+    notice: String,
+}
+#[cfg(windows)]
+#[derive(Clone, serde::Deserialize)]
+struct CloudItem {
+    name: String,
+    path: String,
+    #[serde(default)]
+    folder: bool,
+}
+#[cfg(windows)]
+impl CloudBrowser {
+    pub fn runtime_visible(&self) -> bool {
+        self.source == "Colab"
+    }
+    #[cfg(feature = "ui-smoke")]
+    pub fn fixture(&mut self, source: &'static str) {
+        self.source = source;
+        self.listed(json!({"entries":[{"name":"lesson.ipynb","path":"demo"}]}))
+            .unwrap();
+        assert_eq!(self.entries[0].name, "lesson.ipynb");
+    }
+    pub fn clear_runtime(&mut self) {
+        if self.source == "Colab" {
+            *self = Self::default();
+        }
+    }
+    pub fn listed(&mut self, mut reply: V) -> anyhow::Result<()> {
+        let entries: Vec<CloudItem> = serde_json::from_value(reply["entries"].take())?;
+        self.folder = reply["folder"].as_str().unwrap_or_default().into();
+        self.notice = if entries.is_empty() {
+            "No supported files".into()
+        } else {
+            String::new()
+        };
+        self.entries = entries;
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+impl Axon {
+    pub(crate) fn cloud_files(
+        &mut self,
+        source: &'static str,
+        folder: String,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.cloud.working() || self.drive_busy {
+            self.message = "Wait for the current cloud request".into();
+            cx.notify();
+            return;
+        }
+        self.project.menu = None;
+        self.focus.focus(w, cx);
+        self.cloud.browser = CloudBrowser {
+            source,
+            folder: folder.clone(),
+            ..Default::default()
+        };
+        match source {
+            "Drive" => self.drive_files(None, cx),
+            "Colab" if self.cloud.connected() => self.gpu_request(
+                json!({"op":"directory","path":folder,"browser":true}),
+                w,
+                cx,
+            ),
+            "Colab" => self.cloud.browser.notice = "Connect a runtime, then refresh".into(),
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    fn drive_files(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        if self.drive_busy {
+            return;
+        }
+        self.drive_busy = true;
+        let job = if let Some(id) = id {
+            json!({"op":"read","id":id})
+        } else {
+            json!({"op":"browse"})
+        };
+        cx.spawn(async move |weak, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { colab::google_job(job) })
+                .await;
+            let _ = weak.update(cx, |s, cx| {
+                s.drive_busy = false;
+                let done = (|| -> anyhow::Result<()> {
+                    let reply = result?;
+                    if reply["picker"] == true {
+                        s.cloud.browser.notice = "Remember Drive sign-in to list files".into();
+                    } else if let Some(name) = reply["name"].as_str() {
+                        s.remote_document(
+                            &cloud::unpack(&reply)?,
+                            name.to_ascii_lowercase().ends_with(".ipynb"),
+                            cx,
+                        )?;
+                        s.current().cloud_name = Some(name.into());
+                        s.message = "Drive copy • Save As to keep locally".into();
+                    } else {
+                        s.cloud.browser.listed(reply)?;
+                    }
+                    Ok(())
+                })();
+                if let Err(e) = done {
+                    s.cloud.browser.notice = e.to_string();
+                    s.message = e.to_string();
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn sources(&self, cx: &Context<Self>) -> Div {
+        let p = palette();
+        let active = self.cloud.browser.source;
+        let mut tabs = row().gap_0().bg(rgb(p.side)).rounded(px(7.));
+        for source in ["Local", "Drive", "Colab"] {
+            let selected = active == source || active.is_empty() && source == "Local";
+            tabs = tabs.child(
+                hit(format!("source-{source}"))
+                    .flex_1()
+                    .min_w_0()
+                    .justify_center()
+                    .px_1()
+                    .when(selected, |b| b.bg(rgb(p.selected)))
+                    .child(
+                        label(source, if selected { p.accent } else { p.sub }).text_size(px(12.)),
+                    )
+                    .on_click(cx.listener(move |s, _, w, cx| {
+                        s.cloud_files(
+                            source,
+                            if source == "Colab" {
+                                "content".into()
+                            } else {
+                                String::new()
+                            },
+                            w,
+                            cx,
+                        )
+                    })),
+            );
+        }
+        tabs
+    }
+
+    fn cloud_explorer(&self, cx: &Context<Self>) -> AnyElement {
+        let p = palette();
+        let browser = &self.cloud.browser;
+        let source = browser.source;
+        let drive = source == "Drive";
+        let folder = browser.folder.clone();
+        let mut area = col()
+            .id("cloud-files")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll();
+        if !folder.is_empty() {
+            let parent = folder.rsplit_once('/').map_or("", |x| x.0).to_owned();
+            area = area.child(
+                hit("cloud-parent")
+                    .child(icon("chevron-up", p.sub))
+                    .child(label(folder.clone(), p.sub).truncate())
+                    .on_click(cx.listener(move |s, _, w, cx| {
+                        s.cloud_files("Colab", parent.clone(), w, cx)
+                    })),
+            );
+        }
+        if !browser.notice.is_empty() {
+            area = area.child(label(browser.notice.clone(), p.sub).text_size(px(12.)));
+        }
+        for (i, item) in browser.entries.iter().enumerate() {
+            let item = item.clone();
+            let name = item.name.replace(char::is_control, " ");
+            let glyph = if item.folder {
+                "folder"
+            } else if name.to_lowercase().ends_with(".ipynb") {
+                "notebook"
+            } else {
+                "file"
+            };
+            area = area.child(
+                hit(format!("cloud-item-{i}"))
+                    .h(px(29.))
+                    .flex_none()
+                    .overflow_hidden()
+                    .child(icon(glyph, if item.folder { p.gold } else { p.accent }).size(px(15.)))
+                    .child(label(name.clone(), p.text).truncate().flex_1())
+                    .tooltip(move |w, cx| {
+                        component::tooltip::Tooltip::new(name.clone()).build(w, cx)
+                    })
+                    .on_click(cx.listener(move |s, _, w, cx| {
+                        if drive {
+                            s.drive_files(Some(item.path.clone()), cx);
+                        } else if item.folder {
+                            s.cloud_files("Colab", item.path.clone(), w, cx);
+                        } else {
+                            s.gpu_request(
+                                json!({"op":"fetch","path":item.path,"browser":true}),
+                                w,
+                                cx,
+                            );
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        island()
+            .id("remote-explorer")
+            .h_full()
+            .flex_none()
+            .w(px(self.settings.left))
+            .p_2()
+            .gap_1()
+            .child(self.sources(cx))
+            .child(
+                row()
+                    .child(
+                        label(if drive { "Google Drive" } else { "Colab files" }, p.text)
+                            .flex_1()
+                            .truncate(),
+                    )
+                    .child(
+                        hit("cloud-refresh")
+                            .child(icon("refresh-cw", p.sub))
+                            .on_click(cx.listener(move |s, _, w, cx| {
+                                s.cloud_files(source, folder.clone(), w, cx)
+                            })),
+                    ),
+            )
+            .child(
+                label(
+                    if self.drive_busy || self.cloud.working() {
+                        "Working…"
+                    } else if drive {
+                        "Shared with AXON"
+                    } else {
+                        "Temporary storage"
+                    },
+                    p.sub,
+                )
+                .text_size(px(11.)),
+            )
+            .when(!drive && self.cloud.connected(), |b| {
+                b.child(label(self.cloud.connection_label(), p.text).text_size(px(11.)))
+                    .child(label("Compute may use units", p.gold).text_size(px(11.)))
+            })
+            .child(area)
+            .when(drive, |b| {
+                b.child(button(
+                    "Colab: Upload active tab as a new Drive copy",
+                    "file-plus",
+                    "Upload copy",
+                    p.text,
+                    cx,
+                ))
+                .child(if self.cloud.sync_active() {
+                    button("Colab: Stop Drive sync", "square", "Stop sync", p.gold, cx)
+                } else {
+                    button(
+                        "Colab: Start two-way Drive sync",
+                        "refresh-cw",
+                        "Open with sync",
+                        p.text,
+                        cx,
+                    )
+                })
+                .child(button(
+                    "Colab: Import notebook from Google Drive",
+                    "folder-open",
+                    "Choose notebook",
+                    p.accent,
+                    cx,
+                ))
+                .child(button(
+                    "Colab: Remember Drive sign-in",
+                    "key",
+                    "Remember sign-in",
+                    p.sub,
+                    cx,
+                ))
+            })
+            .when(!drive, |b| {
+                b.child(button(
+                    "Colab: Choose runtime",
+                    "braces",
+                    if self.cloud.connected() {
+                        "Manage runtime"
+                    } else {
+                        "Choose runtime"
+                    },
+                    p.accent,
+                    cx,
+                ))
+            })
+            .into_any_element()
+    }
+}
 #[derive(Clone)]
 struct FileDrag(PathBuf);
 impl Render for FileDrag {
@@ -53,6 +362,10 @@ impl Axon {
         cx.notify()
     }
     pub fn explorer_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        #[cfg(windows)]
+        if matches!(self.cloud.browser.source, "Colab" | "Drive") {
+            return false;
+        }
         if !self.project.focus.is_focused(w) || self.side != 1 || self.zen {
             return false;
         }
@@ -130,7 +443,7 @@ impl Axon {
         let selected = self.project.selected == path;
         let active = self.tab().path.as_ref() == Some(&path);
         let expanded = self.project.expanded.contains(&path);
-        let tooltip = path.display().to_string();
+        let tooltip = display_path(&path);
         let destination = if e.folder {
             path.clone()
         } else {
@@ -215,6 +528,10 @@ impl Axon {
         item.into_any_element()
     }
     pub fn explorer(&self, cx: &Context<Self>) -> AnyElement {
+        #[cfg(windows)]
+        if matches!(self.cloud.browser.source, "Colab" | "Drive") {
+            return self.cloud_explorer(cx);
+        }
         let p = palette();
         let tree = uniform_list(
             "project-files",
@@ -228,6 +545,13 @@ impl Axon {
         .min_h_0();
         island()
             .id("explorer")
+            .children({
+                #[cfg(windows)]
+                let tabs = Some(self.sources(cx));
+                #[cfg(not(windows))]
+                let tabs: Option<Div> = None;
+                tabs
+            })
             .track_focus(&self.project.focus)
             .h_full()
             .flex_none()

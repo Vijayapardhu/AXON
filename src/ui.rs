@@ -1,5 +1,74 @@
 use super::*;
 pub use theme::palette;
+
+/// Keep the original path for filesystem operations and session keys.
+pub fn display_path(path: &Path) -> String {
+    #[cfg(windows)]
+    let path = dunce::simplified(path);
+    path.display().to_string()
+}
+
+#[cfg(all(windows, test))]
+mod path_tests {
+    use super::{Path, display_path};
+
+    #[test]
+    fn windows_path_labels() {
+        assert_eq!(
+            display_path(Path::new(r"\\?\C:\café\demo.ipynb")),
+            r"C:\café\demo.ipynb"
+        );
+        for path in [
+            r"src\main.rs",
+            r"\\server\share\demo",
+            r"\\?\C:\name.",
+            r"\\.\pipe\axon",
+        ] {
+            assert_eq!(display_path(Path::new(path)), path);
+        }
+        let long = format!(r"\\?\C:\{}", "folder\\".repeat(40));
+        assert_eq!(display_path(Path::new(&long)), long);
+    }
+}
+
+#[cfg(windows)]
+fn axon_mark() -> impl IntoElement {
+    static MARK: std::sync::LazyLock<Arc<Image>> = std::sync::LazyLock::new(|| {
+        Arc::new(Image::from_bytes(
+            ImageFormat::Svg,
+            include_bytes!("../assets/axon.svg").to_vec(),
+        ))
+    });
+    img(MARK.clone()).size(px(24.)).flex_none()
+}
+
+// Interactive children must block the title bar's Windows drag hitbox.
+fn title_action(
+    cmd: &'static str,
+    name: &str,
+    text: &str,
+    color: u32,
+    cx: &Context<Axon>,
+) -> Stateful<Div> {
+    button(cmd, name, text, color, cx).when(cfg!(windows), |b| b.occlude())
+}
+
+#[cfg(windows)]
+pub fn backdrop(id: &'static str, cx: &Context<Axon>) -> Stateful<Div> {
+    let layer = div().id(id).absolute().inset_0();
+    if id == "preferences-backdrop" {
+        layer.on_click(cx.listener(|s, _, w, cx| {
+            cx.stop_propagation();
+            s.finish_settings("OK", w, cx);
+        }))
+    } else {
+        layer.on_click(|_, w, cx| {
+            cx.stop_propagation();
+            w.dispatch_keystroke(Keystroke::parse("escape").unwrap(), cx);
+        })
+    }
+}
+
 pub fn row() -> Div {
     div().flex().flex_row().items_center().gap_1()
 }
@@ -775,10 +844,28 @@ impl Axon {
             )
             .into_any_element()
     }
+    fn run_action(&self, wide: bool, cx: &Context<Self>) -> impl IntoElement {
+        let p = palette();
+        let (action, glyph, color) =
+            if self.tab().inflight.is_some() || self.cloud.running(self.tab().id) {
+                ("Interrupt", "square", p.red)
+            } else {
+                ("Run", "play", p.green)
+            };
+        let text = if cfg!(windows) && wide { action } else { "" };
+        title_action(action, glyph, text, color, cx)
+            .px_1()
+            .when(cfg!(windows), |b| {
+                b.bg(rgba((color << 8) | 24)).px_2().gap_1().h(px(25.))
+            })
+            .id("carbon-run")
+    }
+
     fn carbon_bar(&self, width: f32, show_side: bool, cx: &Context<Self>) -> Div {
         let p = palette();
         let t = self.tab();
         let mut modes = row()
+            .when(cfg!(windows), |r| r.occlude())
             .gap_0()
             .p(px(2.))
             .rounded(px(7.))
@@ -825,11 +912,17 @@ impl Axon {
             .px_3()
             .gap_2()
             .text_size(px(12.))
-            .child(button("Commands", "waypoints", "", p.text, cx).px_1())
+            .child({
+                #[cfg(windows)]
+                let logo = title_action("Commands", "", "", p.text, cx).child(axon_mark());
+                #[cfg(not(windows))]
+                let logo = title_action("Commands", "waypoints", "", p.text, cx);
+                logo.px_1()
+            })
             .child(modes)
             .when(width > 765., |r| {
                 r.child(
-                    button("Quick open", "", "", p.text, cx)
+                    title_action("Quick open", "", "", p.text, cx)
                         .bg(rgb(p.side))
                         .border_1()
                         .border_color(rgb(p.border))
@@ -840,14 +933,28 @@ impl Axon {
                 )
             })
             .child(
-                button("Commands", "menu", "", p.sub, cx)
+                title_action("Commands", "menu", "", p.sub, cx)
                     .px_1()
                     .id("carbon-menu"),
             )
             .child(div().flex_1())
-            .when(width > 690., |r| {
+            .when(cfg!(windows) && width > 1030., |r| {
                 r.child(
-                    button("Python environment", "braces", "", p.gold, cx)
+                    title_action("Commands", "search", "Commands", p.sub, cx)
+                        .h(px(25.))
+                        .w(px((width * 0.23).min(340.)))
+                        .gap_2()
+                        .bg(rgb(p.side))
+                        .border_1()
+                        .border_color(rgb(p.border))
+                        .child(div().flex_1())
+                        .child(label("Ctrl Shift P", p.comment).text_size(px(11.))),
+                )
+                .child(div().flex_1())
+            })
+            .when(width > 690. && !t.colab_run, |r| {
+                r.child(
+                    title_action("Python environment", "braces", "", p.gold, cx)
                         .bg(rgb(p.side))
                         .border_1()
                         .border_color(rgb(p.border))
@@ -857,35 +964,15 @@ impl Axon {
                         .child(icon("chevron-down", p.sub).size(px(12.))),
                 )
             })
-            .when(!t.is_text(), |r| {
-                r.child(
-                    button(
-                        if t.inflight.is_some() {
-                            "Interrupt"
-                        } else {
-                            "Run"
-                        },
-                        if t.inflight.is_some() {
-                            "square"
-                        } else {
-                            "play"
-                        },
-                        "",
-                        if t.inflight.is_some() { p.red } else { p.green },
-                        cx,
-                    )
-                    .px_1()
-                    .id("carbon-run"),
-                )
-            })
+            .when(!t.is_text(), |r| r.child(self.run_action(width > 880., cx)))
             .child(
-                button("Settings", "settings", "", p.sub, cx)
+                title_action("Settings", "settings", "", p.sub, cx)
                     .px_1()
                     .id("carbon-settings"),
             )
             .child(div().h(px(15.)).w(px(1.)).bg(rgb(p.border)))
             .child(
-                button(
+                title_action(
                     "Sidebar",
                     "panel-left",
                     "",
@@ -895,7 +982,7 @@ impl Axon {
                 .px_1(),
             )
             .child(
-                button(
+                title_action(
                     "Terminal",
                     "panel-bottom",
                     "",
@@ -906,7 +993,7 @@ impl Axon {
                 .id("carbon-terminal"),
             )
             .child(
-                button(
+                title_action(
                     "Lens",
                     "panel-right",
                     "",
@@ -1060,8 +1147,16 @@ impl Render for Axon {
                     ))
                     .child(format!(
                         "{}{}",
-                        tab.title(),
-                        if tab.dirty { " •" } else { "" }
+                        tab.display_title(),
+                        if self.cloud.synced_tab(tab.id) {
+                            " · Drive"
+                        } else if tab.path.is_none() && tab.cloud_name.is_some() {
+                            " · Copy •"
+                        } else if tab.dirty {
+                            " •"
+                        } else {
+                            ""
+                        }
                     ))
                     .child(
                         hit(format!("close-{j}"))
@@ -1082,6 +1177,10 @@ impl Render for Axon {
                     })),
             )
         }
+        #[cfg(windows)]
+        let window_width = width;
+        #[cfg(windows)]
+        let width = width - 124.;
         let top = if carbon {
             self.carbon_bar(width, show_side, cx)
         } else {
@@ -1096,7 +1195,13 @@ impl Render for Axon {
                         .gap_2()
                         .flex_1()
                         .overflow_hidden()
-                        .child(icon("waypoints", p.accent).size(px(20.)))
+                        .child({
+                            #[cfg(windows)]
+                            let mark = axon_mark();
+                            #[cfg(not(windows))]
+                            let mark = icon("waypoints", p.accent).size(px(20.));
+                            mark
+                        })
                         .child(label("AXON", p.text).font_weight(FontWeight::BOLD))
                         .when(width > 850., |r| {
                             r.child(label(" / ", p.comment)).child(
@@ -1113,7 +1218,7 @@ impl Render for Axon {
                         }),
                 )
                 .child(
-                    button("Commands", "search", "Search commands", p.sub, cx)
+                    title_action("Commands", "search", "Search commands", p.sub, cx)
                         .px_3()
                         .h(px(29.))
                         .w(px((width * 0.34).clamp(190., 450.)))
@@ -1131,9 +1236,9 @@ impl Render for Axon {
                         .flex_1()
                         .justify_end()
                         .gap_1()
-                        .when(width > 970., |r| {
+                        .when(width > 970. && !t.colab_run, |r| {
                             r.child(
-                                button("Python environment", "braces", "", p.text, cx)
+                                title_action("Python environment", "braces", "", p.text, cx)
                                     .bg(rgb(p.paper))
                                     .border_1()
                                     .border_color(rgb(p.border))
@@ -1166,14 +1271,14 @@ impl Render for Axon {
                                     .child(icon("chevron-down", p.sub)),
                             )
                         })
-                        .child(button(
+                        .child(title_action(
                             "Sidebar",
                             "panel-left",
                             "",
                             if show_side { p.accent } else { p.sub },
                             cx,
                         ))
-                        .child(button(
+                        .child(title_action(
                             "Terminal",
                             "panel-bottom",
                             "",
@@ -1181,7 +1286,7 @@ impl Render for Axon {
                             cx,
                         ))
                         .child(
-                            button(
+                            title_action(
                                 "Lens",
                                 "brain-circuit",
                                 if width > 820. { "Neural Lens" } else { "" },
@@ -1191,6 +1296,33 @@ impl Render for Axon {
                             .when(self.right, |b| b.bg(rgb(p.selected))),
                         ),
                 )
+        };
+        #[cfg(windows)]
+        let width = window_width;
+        #[cfg(windows)]
+        let top = {
+            let content = if self.zen || width < 620. {
+                row()
+                    .child(
+                        title_action("Commands", "", "", p.text, cx)
+                            .px_1()
+                            .child(axon_mark()),
+                    )
+                    .child(label("AXON", p.text).font_weight(FontWeight::BOLD))
+                    .child(div().flex_1())
+                    .when(!self.zen && carbon && !t.is_text(), |r| {
+                        r.child(self.run_action(width > 430., cx))
+                    })
+                    .when(self.zen, |r| {
+                        r.child(title_action("Zen", "minimize", "Exit Zen", p.sub, cx))
+                    })
+            } else {
+                top
+            };
+            component::TitleBar::new()
+                .bg(rgb(p.bg))
+                .border_color(rgb(p.border))
+                .child(content.h_full().flex_1().min_w_0().overflow_hidden())
         };
         let filebar = row()
             .h(px(if carbon { 36. } else { 43. }))
@@ -1210,6 +1342,22 @@ impl Render for Axon {
             .flex_none()
             .border_b_1()
             .border_color(rgb(p.border))
+            .when(cfg!(windows) && !t.is_text(), |r| {
+                r.child(
+                    button(
+                        "Colab: Choose runtime",
+                        "chevron-down",
+                        if t.colab_run {
+                            self.cloud.target()
+                        } else {
+                            "Local"
+                        },
+                        if t.colab_run { p.gold } else { p.text },
+                        cx,
+                    )
+                    .id("runtime-selector"),
+                )
+            })
             .when(!carbon, |r| {
                 r.child(
                     button("Run", "play", "Run", p.green, cx)
@@ -1217,34 +1365,50 @@ impl Render for Axon {
                         .px_3(),
                 )
             })
-            .child(button(
-                "Run all",
-                "fast-forward",
-                if available < 570. { "" } else { "Run all" },
-                p.text,
-                cx,
-            ))
-            .when(!carbon, |r| {
+            .when(t.colab_run, |r| {
+                if self.cloud.running(t.id) {
+                    r.child(button("Interrupt", "square", "Stop", p.red, cx).id("stop-colab"))
+                } else {
+                    r.child(button(
+                        "Run all",
+                        "fast-forward",
+                        if compact { "" } else { "Run all" },
+                        p.text,
+                        cx,
+                    ))
+                    .child(button("Restart", "rotate-cw", "", p.sub, cx))
+                }
+            })
+            .when(!t.colab_run, |r| {
                 r.child(button(
-                    "Interrupt",
-                    "square",
-                    "",
-                    if t.inflight.is_some() { p.red } else { p.sub },
+                    "Run all",
+                    "fast-forward",
+                    if available < 570. { "" } else { "Run all" },
+                    p.text,
                     cx,
                 ))
-            })
-            .child(button("Restart", "rotate-cw", "", p.sub, cx))
-            .child(div().mx_1().h(px(16.)).w(px(1.)).bg(rgb(p.border)))
-            .child(
-                button(
-                    "Visualize",
-                    "workflow",
-                    if available < 480. { "" } else { "Visualize" },
-                    if carbon { p.text } else { p.purple },
-                    cx,
+                .when(!carbon, |r| {
+                    r.child(button(
+                        "Interrupt",
+                        "square",
+                        "",
+                        if t.inflight.is_some() { p.red } else { p.sub },
+                        cx,
+                    ))
+                })
+                .child(button("Restart", "rotate-cw", "", p.sub, cx))
+                .child(div().mx_1().h(px(16.)).w(px(1.)).bg(rgb(p.border)))
+                .child(
+                    button(
+                        "Visualize",
+                        "workflow",
+                        if available < 480. { "" } else { "Visualize" },
+                        if carbon { p.text } else { p.purple },
+                        cx,
+                    )
+                    .when(carbon, |r| r.bg(rgb(p.raised)).rounded(px(6.))),
                 )
-                .when(carbon, |r| r.bg(rgb(p.raised)).rounded(px(6.))),
-            )
+            })
             .when(available > 550., |r| {
                 r.child(button(
                     "Plots",
@@ -1346,10 +1510,7 @@ impl Render for Axon {
                         .child(button("Reveal active file", "locate", "", p.sub, cx))
                         .child(
                             label(
-                                path.strip_prefix(&self.dir)
-                                    .unwrap_or(path)
-                                    .display()
-                                    .to_string(),
+                                display_path(path.strip_prefix(&self.dir).unwrap_or(path)),
                                 p.sub,
                             )
                             .flex_1()
@@ -1391,6 +1552,34 @@ impl Render for Axon {
                 center = center.child(tools)
             }
         }
+        #[cfg(windows)]
+        if !self.zen
+            && !t.is_text()
+            && t.path.is_none()
+            && t.book.cells.len() == 1
+            && t.book.cells[0].kind() == "code"
+            && t.book.cells[0].source().is_empty()
+        {
+            center = center.child(
+                row()
+                    .px_3()
+                    .py_1()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(button(
+                        "Get started",
+                        "book-open",
+                        "Get started",
+                        p.accent,
+                        cx,
+                    ))
+                    .child(button("Open", "file", "Open", p.text, cx))
+                    .when(!compact, |r| {
+                        r.child(label("Type below and press Ctrl+Enter to run", p.sub))
+                    }),
+            );
+        }
+        #[cfg(not(windows))]
         if !carbon
             && t.path.is_none()
             && t.book.cells.len() == 1
@@ -1566,7 +1755,7 @@ impl Render for Axon {
                         .truncate(),
                     )
                     .child(icon("chevron-right", p.comment).size(px(12.)))
-                    .child(label(t.title(), p.text).truncate().max_w(px(190.)))
+                    .child(label(t.display_title(), p.text).truncate().max_w(px(190.)))
                     .child(div().w(px(1.)).h(px(12.)).bg(rgb(p.border)))
                 })
             })
@@ -1577,7 +1766,28 @@ impl Render for Axon {
             .text_size(px(11.))
             .text_color(rgb(palette().sub))
             .when(width > 650., |r| r.child(self.git_status(cx)))
-            .when(!t.is_text(), |r| {
+            .when(
+                t.path.is_none() && (t.cloud_name.is_some() || self.cloud.synced_tab(t.id)),
+                |r| {
+                    r.child(label(self.cloud.sync_label(t), p.text)).child(
+                        button("Save As", "save", "Save locally", p.accent, cx)
+                            .id("cloud-save-local"),
+                    )
+                },
+            )
+            .when(t.colab_run && !t.is_text(), |r| {
+                r.child(label(
+                    if !self.cloud.connected() {
+                        "Colab disconnected"
+                    } else if t.colab_approved {
+                        "Run sends code to Colab"
+                    } else {
+                        "Confirm on first run"
+                    },
+                    p.sub,
+                ))
+            })
+            .when(!t.is_text() && !t.colab_run, |r| {
                 r.child(label(
                     format!("●  {}", t.state),
                     match t.state.as_str() {
@@ -1614,7 +1824,7 @@ impl Render for Axon {
             })
             .child(
                 label(
-                    self.message.clone(),
+                    self.cloud.status(t.id, &self.message),
                     if self.message.starts_with("Capture limit •") {
                         p.sub
                     } else {
@@ -1719,11 +1929,11 @@ impl Render for Axon {
                     s.dock.end_resize()
                 }),
             );
-        if !self.zen {
+        if cfg!(windows) || !self.zen {
             root = root.child(top)
         }
         root = root.child(body).child(status);
-        if self.zen {
+        if !cfg!(windows) && self.zen {
             root = root.child(div().absolute().top_1().right_2().child(button(
                 "Zen",
                 "minimize",
@@ -1811,7 +2021,7 @@ impl Render for Axon {
                             )),
                     )
                     .when_some(self.project.active_prompt.as_ref(), |r, path| {
-                        r.child(label(path.display().to_string(), p.sub).truncate())
+                        r.child(label(display_path(path), p.sub).truncate())
                     })
                     .when_some(d.comparison.as_ref(), |r, data| {
                         let mut preview = col().id("source-comparison")
@@ -1894,6 +2104,23 @@ impl Render for Axon {
                                 r.child(icon("check", p.accent))
                             }),
                     );
+                } else if cfg!(windows) && d.kind == "Accent color" {
+                    #[cfg(windows)]
+                    if let Some((_, color)) = theme::ACCENTS.iter().find(|(name, _)| *name == value)
+                    {
+                        let swatch = if *color == Settings::default().primary {
+                            theme::Palette::named(&self.settings.theme).accent
+                        } else {
+                            *color
+                        };
+                        item = item
+                            .child(div().size(px(14.)).rounded_full().bg(rgb(swatch)))
+                            .child(value.clone())
+                            .child(div().flex_1())
+                            .when(self.settings.primary == *color, |r| {
+                                r.child(icon("check", swatch))
+                            });
+                    }
                 } else if d.kind == "Color theme" {
                     let scheme = theme::Palette::named(&value);
                     item = item.child(value.clone()).child(div().flex_1());
@@ -1915,8 +2142,14 @@ impl Render for Axon {
                     {
                         item = item.child(symbols::icon(&self.settings.icon_theme, path, None));
                     }
+                    let title = match d.kind.as_str() {
+                        "Recent" | "Recent folders" | "Git repositories" => {
+                            display_path(Path::new(&value))
+                        }
+                        _ => value.clone(),
+                    };
                     item = item
-                        .child(div().flex_1().truncate().child(value.clone()))
+                        .child(div().flex_1().truncate().child(title))
                         .when(d.kind == "Font family", |r| {
                             r.child(label("Aa 123  =>", p.sub).font_family(value.clone()))
                         });
@@ -1932,12 +2165,21 @@ impl Render for Axon {
                     .absolute()
                     .inset_0()
                     .occlude()
-                    .bg(rgba(0x05070c88))
+                    .bg(rgba(if cfg!(windows) {
+                        (p.bg << 8) | 0x99
+                    } else {
+                        0x05070c88
+                    }))
                     .flex()
                     .justify_center()
                     .items_start()
                     .pt(px(62.))
-                    .child(dialog),
+                    .map(|r| {
+                        #[cfg(windows)]
+                        let (r, dialog) =
+                            (r.child(backdrop("dialog-backdrop", cx)), dialog.occlude());
+                        r.child(dialog)
+                    }),
             )
         }
         root

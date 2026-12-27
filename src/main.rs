@@ -1,3 +1,10 @@
+#![cfg_attr(
+    all(windows, not(feature = "ui-smoke"), not(test)),
+    windows_subsystem = "windows"
+)]
+
+mod cloud;
+mod colab;
 mod commands;
 #[cfg(feature = "ui-smoke")]
 mod edit_smoke;
@@ -42,6 +49,8 @@ use std::{
 };
 
 struct Prompt {
+    cloud_job: Option<V>,
+    upload: Option<colab::Upload>,
     comparison: Option<recovery::Comparison>,
     kind: String,
     field: Entity<InputState>,
@@ -50,6 +59,8 @@ struct Prompt {
     scroll: ScrollHandle,
 }
 struct Axon {
+    cloud: cloud::Cloud,
+    drive_busy: bool,
     git: git::Git,
     math: math::Math,
     markdown_cache: std::collections::VecDeque<rich::Preview>,
@@ -112,6 +123,8 @@ impl Axon {
         let focus = cx.focus_handle();
         focus.focus(w, cx);
         let mut this = Self {
+            cloud: Default::default(),
+            drive_busy: false,
             git: git::Git::default(),
             math: math::Math::open(),
             markdown_cache: Default::default(),
@@ -158,7 +171,7 @@ impl Axon {
             };
             match read_book(&path) {
                 Ok((b, bytes)) => this.add(b, Some(path), Some(bytes)),
-                Err(e) => this.message = format!("{} • {e}", path.display()),
+                Err(e) => this.message = format!("{} • {e}", ui::display_path(&path)),
             }
         }
         if this.tabs.is_empty() {
@@ -296,7 +309,11 @@ impl Axon {
         self.tabs
             .push(Tab::new(self.next_id, b, path, bytes, python, folds));
         self.next_id += 1;
-        self.active = self.tabs.len() - 1
+        self.active = self.tabs.len() - 1;
+        #[cfg(windows)]
+        if self.settings.default_colab && !self.tab().is_text() {
+            self.current().colab_run = true;
+        }
     }
     fn persist(&mut self) {
         self.project.save(&mut self.session);
@@ -462,7 +479,7 @@ impl Axon {
                     match result {
                         Ok(bytes) => {
                             if let Some(p) = target {
-                                s.message = format!("Saved {}", p.display());
+                                s.message = format!("Saved {}", ui::display_path(&p));
                                 if !export && !strip {
                                     t.last_check =
                                         fs::metadata(&p).ok().and_then(|m| m.modified().ok());
@@ -472,6 +489,12 @@ impl Axon {
                                     t.path = Some(p);
                                     t.original = Some(Arc::new(bytes));
                                     t.dirty = t.rev != rev;
+                                    if s.cloud.synced_tab(t.id) {
+                                        s.cloud.stop_sync();
+                                        s.message.push_str(
+                                            " • Drive sync stopped, a pending write may finish",
+                                        );
+                                    }
                                 }
                             }
                         }
@@ -668,6 +691,8 @@ fn main() {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions {
                     title: Some("AXON".into()),
+                    #[cfg(windows)]
+                    appears_transparent: true,
                     ..Default::default()
                 }),
                 ..Default::default()

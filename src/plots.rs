@@ -240,7 +240,7 @@ impl Axon {
             v.note = format!("Use a .{} filename", v.ext)
         } else {
             v.note = match axon_notebook::create_new(&path, &v.image.bytes) {
-                Ok(_) => format!("Saved {}", path.display()),
+                Ok(_) => format!("Saved {}", ui::display_path(&path)),
                 Err(e) => format!("Export failed • {e}"),
             };
             self.refresh_project(false, cx)
@@ -435,11 +435,19 @@ impl Axon {
             .absolute()
             .inset_0()
             .occlude()
-            .bg(rgba(0x040510cc))
+            .bg(rgba(if cfg!(windows) {
+                (p.bg << 8) | 0xcc
+            } else {
+                0x040510cc
+            }))
             .flex()
             .items_center()
             .justify_center()
-            .child(panel)
+            .map(|r| {
+                #[cfg(windows)]
+                let (r, panel) = (r.child(backdrop("plots-backdrop", cx)), panel.occlude());
+                r.child(panel)
+            })
             .into_any_element()
     }
 }

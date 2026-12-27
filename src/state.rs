@@ -4,6 +4,8 @@ use std::sync::Arc;
 #[derive(Deserialize, Serialize, Clone, PartialEq)]
 #[serde(default)]
 pub struct Settings {
+    #[cfg(windows)]
+    pub default_colab: bool,
     pub plot_style: String,
     pub hidden: bool,
     pub show_minimap: bool,
@@ -36,6 +38,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             plot_style: "Ember".into(),
+            #[cfg(windows)]
+            default_colab: false,
             hidden: false,
             show_minimap: true,
             theme: theme::DEFAULT_THEME.into(),
@@ -67,7 +71,10 @@ impl Default for Settings {
 }
 pub fn home() -> PathBuf {
     PathBuf::from(std::env::var_os("AXON_HOME").unwrap_or_else(|| {
-        PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+        let user = std::env::var_os("HOME");
+        #[cfg(windows)]
+        let user = user.or_else(|| std::env::var_os("USERPROFILE"));
+        PathBuf::from(user.unwrap_or_default())
             .join(".config/axon")
             .into_os_string()
     }))
@@ -194,6 +201,9 @@ pub struct CellRun {
 }
 
 pub struct Tab {
+    pub colab_run: bool,
+    pub colab_approved: bool,
+    pub cloud_name: Option<String>,
     pub markdown_mode: MarkdownMode,
     pub document_preview: Option<rich::DocumentPreview>,
     pub touched: HashSet<String>,
@@ -248,6 +258,9 @@ impl Tab {
         let list = ListState::new(visible.len(), ListAlignment::Top, px(200.));
         Self {
             markdown_mode: MarkdownMode::Source,
+            colab_run: false,
+            colab_approved: false,
+            cloud_name: None,
             document_preview: None,
             id,
             book,
@@ -308,6 +321,14 @@ impl Tab {
     }
     pub fn is_text(&self) -> bool {
         !project::files::notebook(self.path.as_ref().unwrap_or(&self.snapshot))
+    }
+    pub fn display_title(&self) -> String {
+        if self.path.is_none()
+            && let Some(name) = &self.cloud_name
+        {
+            return name.clone();
+        }
+        self.title()
     }
     pub fn title(&self) -> String {
         self.path

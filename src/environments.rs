@@ -297,7 +297,7 @@ impl Axon {
                         .gap_2()
                         .when(selected, |r| r.bg(rgb(p.selected)))
                         .tooltip({
-                            let path = exe.clone();
+                            let path = ui::display_path(Path::new(&exe));
                             move |w, cx| component::tooltip::Tooltip::new(path.clone()).build(w, cx)
                         })
                         .child(icon(
@@ -325,7 +325,11 @@ impl Axon {
                                         .text_size(px(11.)),
                                     ),
                                 )
-                                .child(label(exe.clone(), p.sub).truncate().text_size(px(11.))),
+                                .child(
+                                    label(ui::display_path(Path::new(&exe)), p.sub)
+                                        .truncate()
+                                        .text_size(px(11.)),
+                                ),
                         )
                         .on_click(cx.listener(move |s, _, _, cx| {
                             if !s.envs.busy {
@@ -376,7 +380,7 @@ impl Axon {
                 false,
             ));
         let mut detail = col().flex_1().h_full().gap_3().p_4().child(
-            label(env.selected.clone(), p.sub)
+            label(ui::display_path(Path::new(&env.selected)), p.sub)
                 .text_size(px(12.))
                 .truncate(),
         );
@@ -522,7 +526,7 @@ impl Axon {
                     .child(icon("braces", p.accent))
                     .child(label("Python environments", p.text).font_weight(FontWeight::SEMIBOLD))
                     .child(
-                        label(env.root.display().to_string(), p.sub)
+                        label(ui::display_path(&env.root), p.sub)
                             .truncate()
                             .flex_1(),
                     )
@@ -562,11 +566,22 @@ impl Axon {
             .absolute()
             .inset_0()
             .occlude()
-            .bg(rgba(0x0405109c))
+            .bg(rgba(if cfg!(windows) {
+                (p.bg << 8) | 0x9c
+            } else {
+                0x0405109c
+            }))
             .flex()
             .justify_center()
             .items_center()
-            .child(panel)
+            .map(|r| {
+                #[cfg(windows)]
+                let (r, panel) = (
+                    r.child(backdrop("environments-backdrop", cx)),
+                    panel.occlude(),
+                );
+                r.child(panel)
+            })
             .into_any_element()
     }
 }

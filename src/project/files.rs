@@ -271,7 +271,7 @@ pub fn search(
             }
             let rel = path.strip_prefix(root).unwrap().to_string_lossy();
             let name = if roots.len() > 1 {
-                format!("{}  /  {rel}", root.display())
+                format!("{}  /  {rel}", ui::display_path(root))
             } else {
                 rel.into_owned()
             };

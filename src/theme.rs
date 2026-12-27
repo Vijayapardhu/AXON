@@ -2,6 +2,15 @@
 use super::*;
 use std::{borrow::Cow, cell::Cell};
 
+#[cfg(windows)]
+pub const ACCENTS: &[(&str, u32)] = &[
+    ("Theme default", 0x8b9cff),
+    ("Sky", 0x77caff),
+    ("Mint", 0x66dfbd),
+    ("Lavender", 0xc1a6ff),
+    ("Rose", 0xff9db8),
+    ("Amber", 0xffc666),
+];
 pub const AYU_DARK: &str = "Ayu Dark";
 pub const CARBON: &str = "Carbon";
 pub const DEFAULT_THEME: &str = CARBON;
@@ -293,6 +302,13 @@ impl Axon {
             }
             "Icon theme" if symbols::THEMES.contains(&value.as_str()) => {
                 self.settings.icon_theme = value
+            }
+            #[cfg(windows)]
+            "Accent color" => {
+                let Some((_, color)) = ACCENTS.iter().find(|(name, _)| *name == value) else {
+                    return;
+                };
+                self.settings.primary = *color;
             }
             "Color theme" if THEMES.contains(&value.as_str()) => self.settings.theme = value,
             "Font family"

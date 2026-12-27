@@ -1,12 +1,63 @@
 # AXON engineering roadmap
 
+## Student workflow on Windows
+
+Before distributing Setup.exe, sign both installer layers and AXON, test on
+clean standard-user and administrator accounts, and verify cancellation,
+offline errors, shortcut choices, updates and uninstall. Exercise high DPI,
+keyboard navigation and screen reader announcements in the setup wizard.
+
+Next, test guided ZIP setup on a clean Windows account and observe a first-time
+student opening, running and saving a starter lesson using only the keyboard.
+Verify screen reader announcements and high-DPI layouts. Live shutdown still
+needs a disposable assignment with available quota.
+
+1. **Know where code runs.** Show the selected runtime and connection state
+   together. Check that a student can identify where Run sends a cell and
+   whether Disconnect ends compute usage.
+2. **Protect work.** Distinguish a local copy from a synced notebook. Next,
+   put Save As and Start sync beside the file name and exercise conflict
+   recovery with two editors before enabling any automatic writes by default.
+3. **Finish a lesson.** Test a notebook with text, a plot and an error.
+   Check that Stop interrupts execution and errors stop the queue.
+   Make kernel sharing across tabs explicit before execution.
+4. **Simplify setup.** Verify the ZIP on a clean student machine, including
+   local-only startup, missing Google configuration and keyboard-only use.
+   Test at narrow widths and 150% scaling.
+
+For a usability check, ask first-time users to open a Drive copy, run a
+cell locally, choose Colab, read a plot and save their work. Record where
+they ask for help and whether they know which copy changed.
+
+- [ ] Verify cloud file navigation and session consent with a live disposable notebook.
+
+- [x] Verify remote execution with a separately approved GPU assignment.
+- [ ] Verify the Windows runtime selector end to end on a live assignment.
+- [x] Add a sequential Colab queue, interrupt, shared kernel restart and bounded table previews.
+- [x] Verify sequential cells, interrupt, restart and PNG output through a fresh live Colab CPU kernel.
+- [ ] Drive the native Run all queue against a disposable live notebook.
+- [ ] Verify Phase 7 plan lookup, synced save status and confirmed shutdown on a disposable runtime.
+
+- [ ] Verify remembered Windows sign-in across restarts and token expiry
+  with an approved test account and a disposable Drive notebook.
+
 A checked task describes a delivered path. Remaining work under each phase includes acceptance checks that have not been demonstrated.
 
 - [x] Verify the Windows PTY fix on GitHub Actions with both Windows and Linux passing.
 - [x] Verify local Windows setup, real Harper, Pyrefly, kernel interruption,
   native editing and plot export.
-- [ ] Verify phase 4 on hosted Windows and Linux runners, then cover remaining
-  Windows smoke tests and release packaging.
+- [x] Verify phase 4 on hosted Windows and Linux runners.
+- [ ] Verify the expanded Windows smoke suite, native pickers and ZIP build on
+  GitHub Actions alongside Linux.
+- [ ] Test the ZIP on a clean Windows machine and verify native Recycle Bin support.
+
+- [ ] Verify Google desktop Picker consent, Drive notebook import and new-copy
+  uploads with a dedicated test account and synthetic files after approval.
+- [x] Verify Drive conditional writes and concurrent edits on a disposable
+  notebook through the sync helper.
+- [ ] Verify live polling and conflict handling in the editor UI.
+- [ ] Verify GPU provisioning, kernel messages, file access and shutdown
+  on an approved account with a cost limit.
 
 **First priority** is preventing silent overwrites during simultaneous saves. [The local probe](PROGRESS.md#local-progress-check--2026-12-25) reproduced the race with two writers.
 

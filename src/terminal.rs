@@ -122,6 +122,9 @@ impl Session {
         } else {
             cfg.shell.clone()
         };
+        // cmd.exe treats verbatim drive paths as UNC and changes to the Windows directory.
+        #[cfg(windows)]
+        let dir = dunce::simplified(dir);
         let mut opts = tty::Options {
             shell: Some(tty::Shell::new(shell.clone(), vec![])),
             working_directory: Some(dir.to_owned()),
@@ -573,7 +576,11 @@ pub fn smoke(view: Entity<Axon>, w: &mut Window, cx: &mut App) {
         cx.background_executor().timer(delay(1200)).await;
         cx.update(|w, cx| {
             assert!(view.read(cx).dock.visible);
-            for key in ["p", "w", "d", "enter"] {
+            #[cfg(windows)]
+            let keys = ["c", "d", "enter"];
+            #[cfg(not(windows))]
+            let keys = ["p", "w", "d", "enter"];
+            for key in keys {
                 w.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
             }
         })
@@ -582,8 +589,12 @@ pub fn smoke(view: Entity<Axon>, w: &mut Window, cx: &mut App) {
         cx.update(|w, cx| {
             let s = view.read(cx);
             let first = s.dock.current().unwrap();
+            #[cfg(windows)]
+            let cwd = dunce::simplified(&s.dir);
+            #[cfg(not(windows))]
+            let cwd = &s.dir;
             assert!(
-                first.screen().contains(s.dir.to_str().unwrap()),
+                first.screen().contains(cwd.to_str().unwrap()),
                 "pwd failed: {:?}",
                 first.screen()
             );
@@ -601,6 +612,9 @@ pub fn smoke(view: Entity<Axon>, w: &mut Window, cx: &mut App) {
                 let columns = first.term.lock().columns();
                 assert!(columns > 10 && columns < 90, "split is {columns} columns");
                 let other = s.dock.current().unwrap();
+                #[cfg(windows)]
+                other.input(b"dir /b\r".to_vec());
+                #[cfg(not(windows))]
                 other.input(b"ls -1\r".to_vec());
                 assert_eq!(s.settings.theme, theme::DEFAULT_THEME);
                 s.action("Color theme", w, cx);

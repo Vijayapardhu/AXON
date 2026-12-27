@@ -4,7 +4,7 @@ use super::*;
 use anyhow::{Context as _, Result, ensure};
 use std::{
     io::{BufRead, BufReader, Write},
-    process::{Child, Command, Stdio},
+    process::{Child, Stdio},
     sync::mpsc,
 };
 
@@ -72,7 +72,7 @@ impl Drop for Server {
 impl Server {
     pub fn start() -> Result<Self> {
         let folder = tempfile::tempdir()?;
-        let mut child = Command::new(executable())
+        let mut child = crate::kernel::background_command(executable())
             .arg("--stdio")
             .current_dir(folder.path())
             .stdin(Stdio::piped())

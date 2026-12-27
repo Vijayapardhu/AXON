@@ -2,11 +2,227 @@
 
 **Write. Execute. Visualize. Understand.**
 
-AXON is a native Linux notebook editor for Python, NumPy, scikit-learn and PyTorch. It runs a local Jupyter kernel per active notebook. Neural Lens can record a training step, show its tensor operations and play back stored values.
+AXON is a native notebook editor for Linux with experimental Windows x64 support. It runs a local Jupyter kernel per active notebook for Python, NumPy, scikit-learn and PyTorch. Neural Lens can record a training step, show its tensor operations and play back stored values.
 
 This is an early development release. Read [the development report](PROGRESS.md) for the measured limits, compatibility and unfinished features. The [roadmap](ROADMAP.md) tracks follow-up work.
 
-## Start from this checkout
+## Colab notebooks in Google Drive
+
+Use **Ctrl Shift P** and search for **Colab**. **Open in browser** opens the
+Colab home page. By default, transfers use browser sign-in.
+
+On Windows, choose **Colab: Remember Drive sign-in**, approve access and
+pick a notebook once. For later imports and sync, choose from the notebooks
+AXON can already access. Uploads use the remembered account. The `drive.file`
+permission covers files created by AXON or explicitly shared with it.
+Choosing another file through Google Picker requires consent again.
+**Colab: Remember runtime sign-in** is separate and optional.
+
+Keep the same desktop client available across launches. Windows Credential
+Manager stores one refresh token per client and permission for your Windows
+user. Other processes under your account can access it, so run only trusted
+code. To switch accounts, repeat the relevant Remember command. Stop active
+sessions before using **Colab: Forget Google sign-ins** to remove both local
+entries for this client. Google grants remain until revoked. Expired or
+revoked grants require sign-in again. External projects in Testing typically
+have a [seven-day refresh token lifetime](https://developers.google.com/identity/protocols/oauth2#expiration).
+
+- **Import notebook from Google Drive** offers accessible notebooks with a
+  remembered sign-in or opens Google's desktop Picker.
+  Select one nbformat 4 `.ipynb` file. AXON opens an unsaved copy without
+  running cells. Normal local recovery snapshots apply. Use **Save As** to
+  choose a local filename. Saving does not change the Drive original.
+- **Upload active tab as a new Drive copy** sends the current notebook or
+  text, including unsaved edits, after confirmation. Check for sensitive
+  code, outputs, attachments and metadata first. Cancel is the default.
+  Uploads always create a new file in My Drive, even for duplicate names.
+  After a notebook upload AXON opens its Colab link in the browser. Use the
+  same Google account there. Text files remain in Drive.
+
+File transfers have a 5,000,000-byte limit. Drive operations request only
+[`drive.file`](https://developers.google.com/workspace/drive/api/guides/api-specific-auth).
+It covers files created with the app or explicitly granted to it. It does
+not automatically expose all existing notebooks.
+
+### Experimental two-way Drive sync
+
+**Start two-way Drive sync** asks for confirmation, then opens one editable
+notebook in a new tab. Edits, outputs and metadata can be sent
+automatically every 15 seconds, even when another tab is active. Remote
+changes replace the synced tab when unchanged locally and idle. Conflicts
+stop sync. Use **Save As** to preserve local edits before comparing copies.
+**Stop Drive sync**, closing the tab or saving it under a local name ends
+polling. A request already in progress can finish. Sync never starts a kernel.
+
+Sync uses [Drive v2 file metadata](https://developers.google.com/workspace/drive/api/reference/rest/v2/files)
+for a strong ETag and SHA-256 checksum. A mismatched conditional read must
+return HTTP 412. Each [media update](https://developers.google.com/workspace/drive/api/reference/rest/v2/files/update)
+sends If-Match with the last accepted ETag and requests a new revision.
+AXON reads back the saved bytes and checks the checksum. Missing validators,
+stale writes and uncertain saves stop sync. Check Drive before retrying.
+Import and new-copy upload still use Drive v3. All three use only drive.file.
+
+## Browse files on Windows
+
+Select **Files** and choose a source.
+
+- **Local** shows the workspace on this computer.
+- **Drive** lists notebooks and common text files shared with AXON or
+  created by it. Use **Remember sign-in** to enable listing. **Choose
+  notebook** lets you open another notebook through Google Picker. Refresh
+  the list after sharing. The list is flat and uses the existing `drive.file`
+  permission.
+- **Colab** opens the connected runtime at `/content`. Click the folder path
+  to go up one level. Uploads to the runtime appear at the Jupyter root.
+
+**Upload copy** creates a new Drive file after confirmation. **Open with sync**
+opens a separate tab for the selected Drive notebook. Check its Drive label
+before editing. **Drive changes pending** means local edits have not been
+confirmed by Drive. **Drive synced** refers to the last verified revision.
+**Save locally** uses Save As and ends sync on success. A request already
+sent to Drive can still finish. Use **Stop sync** to stop the active sync.
+
+Click a file to open an unsaved copy with local recovery. AXON accepts
+notebooks and UTF-8 text up to 5 MB. Only notebooks support cell execution.
+Opening a file never runs its code or starts sync. **Save As** writes a
+local copy. The cloud lists have no rename, delete or overwrite actions.
+
+## Run a notebook locally or in Colab on Windows
+
+Open a notebook and select **Local** in the toolbar, or use **Ctrl Shift P**
+and **Colab: Choose runtime**. Local Python is the initial default.
+**Make Colab the default** and **Make Local the default** change the target
+for newly opened notebooks. Existing tabs keep their selection. Choosing
+a default never provisions compute. If Colab is disconnected, Run prompts
+for a connection.
+Choose an existing Colab CPU or GPU assignment, or request a GPU after
+reviewing the cost confirmation. You need a Google Desktop client and the
+Colab API for remote execution. Drive access and notebook uploads are optional.
+
+With **Colab** selected, press **Run** for one code cell or **Run all** for
+the notebook. **Run selected**, **Run above** and **Run below** are available
+in Commands. AXON sends code cells in order and skips Markdown. The first confirmation
+allows later Run actions in that tab to send the selected cell source to Google
+without another prompt. Switching to Local, disconnecting or closing the tab
+clears approval. Text and supported static PNG plots appear below the
+cell and becomes part of normal notebook saving, recovery and any enabled
+Drive sync. If the source changes before the result arrives, AXON discards
+the result. Remote tabs share one kernel and its variables. Local Python
+keeps separate state. Switching back to Local leaves the remote session alive.
+Use **Stop** to clear the queue and request an interrupt. Wait for the cell
+to finish before closing its tab. **Restart** clears variables for every tab
+using this shared Colab kernel and asks for confirmation. It does not release
+the runtime or end billing. **Restart and run all** starts the queue after
+restart. An execution error or a changed queued cell stops the batch.
+Elapsed times include communication with the kernel.
+
+Use Local for Lens and other rich previews. AXON
+decodes static Colab PNGs and keeps their pixels without embedded metadata.
+The per-image limit is 8 million pixels. Each cell can display up to 16 million
+pixels within the output byte budget. HTML and JavaScript are never executed.
+Structured Jupyter data resources have a plain text preview of up to 30 rows
+and 10 columns. Remote execution does not support stdin or interactive widgets.
+
+The [Colab API](https://developers.google.com/colab/api/reference/rest)
+must be enabled separately. These commands request the
+`https://www.googleapis.com/auth/colaboratory` scope and use the runtime's
+Jupyter connection. No Colab CLI is required.
+
+- On Windows, **Check runtime and GPU eligibility** lists assigned runtimes
+  and account eligibility for CPU, GPU and TPU configurations. Selecting a
+  row closes the list. This check cannot allocate compute. Eligibility does
+  not guarantee capacity. TPU execution is unsupported.
+- **Connect existing GPU** selects an assigned GPU. **Provision GPU** lists
+  eligible configurations and requires a separate cost confirmation before
+  requesting one. Availability, quota and usage charges depend on the account.
+- **Run cell on GPU** sends one code cell to a dedicated
+  remote Python kernel shared across tabs in that connection. Text results
+  open in a separate unsaved tab when using this command from Local. Remote execution
+  controls for batches, Stop and Restart are available on Colab-selected tabs.
+- **Upload tab to runtime** writes a uniquely named file at the Jupyter root.
+  **Download runtime file** takes a relative path and opens a local unsaved
+  notebook or UTF-8 text copy. Runtime storage is temporary.
+- **Manage runtime** shows connection options on Windows. **Check Colab plan**
+  reads the subscription tier. The minutes shown in Files measure this AXON
+  connection. Check Colab directly for billing and the remaining units.
+- **Disconnect Colab** closes AXON's connection. Code can continue running
+  and consuming compute units. To release the assignment on Windows, choose
+  **End runtime and erase temporary files** and confirm the runtime ID.
+  This stops all sessions on that runtime, including other connected clients.
+  Save temporary files first. If shutdown is unconfirmed, check active
+  sessions in Colab before taking further action.
+
+**Prerequisites for Drive transfers** include the isolated AXON Python runtime,
+a Google project with Drive and [Google Picker](https://developers.google.com/workspace/drive/picker/guides/desktop-mobile-picker)
+enabled, and an authorized Desktop OAuth client. AXON reads the absolute path
+from `AXON_GOOGLE_DESKTOP_CLIENT` to an externally supplied Desktop client JSON.
+Keep the file outside the workspace and source control. No client ships with
+AXON. Without one, transfers stop before opening a browser. For manual use,
+download a notebook in Colab and open the local copy in AXON, or select a
+saved AXON notebook in Colab's upload dialog.
+
+## Windows x64
+
+Install Git for Windows, uv, PowerShell 7.3 or newer and stable Rust with the x64 MSVC toolchain, Visual Studio C++ build tools and the Windows SDK. From the repository root in PowerShell, run
+
+```powershell
+./scripts/setup-windows.ps1
+cargo run --locked --release -- examples/makemore.ipynb
+```
+
+Setup installs Pyrefly and CPU PyTorch in `.venv` and verifies Harper in `target/tools`. Run `bash -o igncr scripts/test.sh` in Git Bash. Run `./scripts/smoke-chooser.ps1` in PowerShell on an interactive desktop to check both native pickers.
+
+### Windows installer (preview)
+
+Open **AXON Setup.exe** as a normal user. Choose Start menu (on by default) and/or
+Desktop (off by default). Click **Install** to download the Python runtime and
+packages. Allow several GB of disk space. Approve the Windows Installer prompt
+for the x64 app in Program Files\AXON. Open AXON and right-click its taskbar
+icon to pin it. Windows controls pinning. Local builds are unsigned. Verify the
+source and publisher before running an installer.
+
+App files and shortcuts are machine-wide. Each Windows account needs its own
+setup for Python. Setup uses the bundled uv tool to prepare Python 3.13 under
+`%LOCALAPPDATA%\AXON\python` and packages under `%LOCALAPPDATA%\AXON\runtime-313`.
+It does not require PowerShell or uv on the student's PATH. Google sign-in is optional.
+Use Windows Settings → Apps → Installed apps for removal. This removes the MSI
+files and shortcuts. User runtimes, caches, settings and notebooks remain.
+Interrupted setup can leave downloaded packages. Test on a clean machine before
+distribution. This preview targets first installation, with upgrades pending.
+
+Builders can run `./scripts/build-setup.ps1` in PowerShell 7.3+ from the repository
+after the Windows build prerequisites above. The script expects the pinned
+uv 0.9.30 win_amd64 Python wheel installation, Windows Installer, MakeCab and
+the .NET Framework 4.x C# compiler. It prints the installer path and SHA-256.
+Ship the combined Setup.exe. The internal MSI alone does not prepare Python.
+
+In AXON, Ctrl+, opens Settings. Appearance → Accent color customizes highlights
+independently of the theme. Clicking outside a dialog dismisses its top layer
+like Escape, including an interrupt for a kernel input prompt. Clicking outside
+Settings saves changes like the close button. Native Windows file pickers keep
+their standard controls.
+
+### Portable Windows ZIP
+
+To build a ZIP after setup, run `./scripts/bundle-windows.ps1`. It takes the examples from Git HEAD.
+
+**First lesson on Windows**
+
+1. Extract the entire ZIP to a writable folder where you plan to keep AXON.
+2. With PowerShell 7.3+ and uv on PATH, double-click **Setup AXON.cmd**. Review the package location and type INSTALL to proceed. Press Enter to cancel. Setup needs internet access.
+3. Open **bin/axon.exe**. On a blank notebook, choose **Get started**, or press Ctrl+Shift+P and search for Get started. Pick Python basics, Explore data or Draw a plot.
+4. Check the runtime selector. Local runs on this PC without a Google account. Colab sends code to Google after confirmation. Select the code cell and press Ctrl+Enter. Save with Ctrl+S.
+
+For manual setup, open PowerShell in the extracted directory and run
+
+```powershell
+./setup-runtime.ps1
+./bin/axon.exe share/axon/examples/mlp.ipynb
+```
+
+The first command downloads dependencies into `share/axon/venv`. Run it once before launching the editor. Windows Recycle Bin integration is still pending.
+
+## Start from this checkout on Linux
 
 From the repository root on Linux, run the following. The setup script creates a private Python environment, fetches development dependencies and downloads a checksum-verified Harper 3.4.0 server with curl. It installs CPU PyTorch by default. All scripts are executable from Fish or Bash.
 

@@ -35,8 +35,20 @@ jobs:
           .venv/Scripts/ruff.exe check python
           .venv/Scripts/ty.exe check --python .venv python/*.py
           .venv/Scripts/python.exe -m pytest -q python
-      - name: Exercise native editing and plots
+      - name: Exercise native Windows workflows
         shell: bash
         run: |
           bash -o igncr scripts/smoke-edit.sh
           bash -o igncr scripts/smoke-plots.sh
+          bash -o igncr scripts/smoke-project.sh
+          bash -o igncr scripts/smoke-git.sh
+          bash -o igncr scripts/smoke-recovery.sh
+          bash -o igncr scripts/smoke-scroll.sh
+          bash -o igncr scripts/smoke-terminal.sh
+          bash -o igncr scripts/smoke-writing.sh
+          bash -o igncr scripts/smoke-ml.sh
+          bash -o igncr scripts/smoke.sh
+      - name: Check native Windows file and folder pickers
+        run: ./scripts/smoke-chooser.ps1
+      - name: Build the Windows archive
+        run: ./scripts/bundle-windows.ps1

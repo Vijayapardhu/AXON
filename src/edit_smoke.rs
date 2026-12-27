@@ -406,10 +406,45 @@ async fn exercise(view: Entity<Axon>, cx: &mut AsyncWindowContext) {
         .unwrap();
     cx.background_executor().timer(delay(520)).await;
     eprintln!("EDIT SETTINGS");
+    #[cfg(windows)]
+    {
+        cx.update(|w, cx| view.update(cx, |s, cx| s.action("Color theme", w, cx)))
+            .unwrap();
+        cx.background_executor().timer(delay(400)).await;
+        cx.update(|w, cx| {
+            assert!(view.read(cx).dialog.is_some());
+            let center = w.viewport_size().width / 2.;
+            click_at(point(center, px(80.)), 1, w, cx);
+            assert!(view.read(cx).dialog.is_some());
+            click_at(point(px(6.), px(100.)), 1, w, cx);
+            assert!(
+                view.read(cx).dialog.is_none(),
+                "outside click left dialog open"
+            );
+            assert!(view.read(cx).prefs.is_some());
+        })
+        .unwrap();
+        cx.background_executor().timer(delay(400)).await;
+        cx.update(|w, cx| {
+            click_at(point(px(6.), px(100.)), 1, w, cx);
+            assert!(
+                view.read(cx).prefs.is_none(),
+                "outside click left settings open"
+            );
+            view.update(cx, |s, cx| s.action("Settings", w, cx));
+        })
+        .unwrap();
+    }
     cx.background_executor().timer(delay(1400)).await;
     cx.update(|w, cx| {
         view.update(cx, |s, cx| {
             assert_eq!(theme::palette().name, theme::DEFAULT_THEME);
+            #[cfg(windows)]
+            {
+                s.action("Accent color", w, cx);
+                s.submit(Some("Mint".into()), w, cx);
+                assert_eq!(theme::palette().accent, 0x66dfbd);
+            }
             s.action("Color theme", w, cx);
             s.submit(Some("Nord".into()), w, cx);
             assert!(s.prefs.is_some());
@@ -430,14 +465,215 @@ async fn exercise(view: Entity<Axon>, cx: &mut AsyncWindowContext) {
     cx.update(|_, cx| assert!(view.read(cx).prefs.is_some()))
         .unwrap();
     key("escape", cx).await;
-    cx.update(|_, cx| {
+    cx.update(|w, cx| {
         assert!(view.read(cx).prefs.is_none());
         assert_eq!(theme::palette().name, "Nord");
         assert_eq!(Settings::load().theme, "Nord");
+        view.update(cx, |s, cx| {
+            s.add(Book::default(), None, None);
+            s.action("Colab: Upload active tab as a new Drive copy", w, cx);
+            let options = s.choices(cx);
+            assert_eq!(options[0], "Cancel");
+            assert!(options[1].starts_with(&format!("Upload {} (", s.tab().title())));
+            s.submit(None, w, cx);
+            assert!(s.dialog.is_none() && !s.drive_busy);
+            s.action("Colab: Start two-way Drive sync", w, cx);
+            assert_eq!(s.choices(cx)[0], "Cancel");
+            s.submit(None, w, cx);
+            assert!(!s.cloud.sync_active());
+            #[cfg(windows)]
+            for command in [
+                "Colab: Remember Drive sign-in",
+                "Colab: Remember runtime sign-in",
+                "Colab: Forget Google sign-ins",
+            ] {
+                s.action(command, w, cx);
+                assert_eq!(s.choices(cx)[0], "Cancel");
+                s.submit(None, w, cx);
+                assert!(s.dialog.is_none() && !s.drive_busy);
+            }
+            let previous = s.message.clone();
+            s.cloud_submit(
+                json!({"op":"eligibility"}),
+                "Eligible • GPU T4 • STANDARD".into(),
+                w,
+                cx,
+            );
+            assert!(s.dialog.is_none() && s.message == previous);
+            s.cloud_submit(json!({"op":"specs"}), "T4 • STANDARD".into(), w, cx);
+            let options = s.choices(cx);
+            assert_eq!(options[0], "Cancel");
+            assert!(options[1].contains("accept usage charges"));
+            s.submit(None, w, cx);
+            assert!(s.dialog.is_none());
+            #[cfg(windows)]
+            {
+                assert!(!s.tab().colab_run);
+                s.action("Colab: Choose runtime", w, cx);
+                assert!(s.choices(cx).iter().any(|o| o == "Connect existing CPU"));
+                s.submit(None, w, cx);
+                assert!(!s.tab().colab_run);
+                s.cloud.fixture_runtime();
+                let (id,rev)=(s.tab().id,s.tab().rev);
+                s.cloud.fixture_sync(id,rev);
+                assert_eq!(s.cloud.sync_label(s.tab()),"Drive synced");
+                s.current().rev+=1;
+                assert_eq!(s.cloud.sync_label(s.tab()),"Drive changes pending");
+                s.action("Colab: Stop Drive sync",w,cx);
+                assert_eq!(s.cloud.sync_label(s.tab()),"Unsaved copy");
+                s.action("Colab: Choose runtime",w,cx);
+                s.submit(Some("End runtime and erase temporary files…".into()),w,cx);
+                let ending=s.choices(cx);
+                assert_eq!(ending[0],"Cancel");
+                assert!(ending[1].contains("runtimes/fixture"));
+                let mut stale=s.dialog.as_ref().unwrap().cloud_job.clone().unwrap();
+                s.submit(None,w,cx);
+                assert!(s.cloud.connected() && !s.cloud.working());
+                stale["runtime"]=json!("runtimes/different");
+                s.cloud_submit(stale,ending[1].clone(),w,cx);
+                assert!(s.message.contains("shutdown cancelled") && s.cloud.connected());
+                assert_eq!(s.cloud.target(), "Colab GPU");
+                assert!(!s.cloud.status(s.tab().id, "").contains("runtimes/"));
+                s.action("Colab: Choose runtime", w, cx);
+                s.submit(Some("Use connected Colab kernel".into()), w, cx);
+                assert!(s.tab().colab_run);
+                s.current().book.cells[0].set("print(285)");
+                s.action("Run", w, cx);
+                assert_eq!(s.choices(cx)[0], "Cancel");
+                let job = s.dialog.as_ref().unwrap().cloud_job.clone().unwrap();
+                assert_eq!(job["inline"], true);
+                s.submit(None, w, cx);
+                assert!(!s.tab().colab_approved);
+                s.action("Run", w, cx);
+                let confirm = s.choices(cx)[1].clone();
+                s.submit(Some(confirm), w, cx);
+                assert!(s.tab().colab_approved);
+                s.action("Run", w, cx);
+                assert!(s.dialog.is_none());
+                assert!(s.tab().queue.is_empty() && s.tab().inflight.is_none());
+                let png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGNkYPjPwMDAxAAGAAsfAQMU4wsAAAAAAElFTkSuQmCC";
+                s.colab_output(&job, &[json!("285"),json!({"png":png})], cx);
+                assert_eq!(s.tab().book.cells[0].outputs()[1]["data"]["image/png"],png);
+                assert!(s.rasters.get(&s.tabs[s.active].book.cells[0],1).is_some());
+                assert_eq!(s.tab().book.cells[0].outputs()[0]["text"], "285");
+                s.current().book.cells[0].set("print(45)");
+                s.colab_output(&job, &[json!("late")], cx);
+                assert_eq!(s.tab().book.cells[0].outputs()[0]["text"], "285");
+                s.action("Colab: Choose runtime", w, cx);
+                s.submit(Some("Local Python".into()), w, cx);
+                assert!(!s.tab().colab_run);
+                assert!(!s.tab().colab_approved);
+                s.action("Colab: Choose runtime", w, cx);
+                s.submit(Some("Make Colab the default".into()), w, cx);
+                assert!(Settings::load().default_colab && !s.tab().colab_run);
+                s.add(Book::default(), None, None);
+                assert!(s.tab().colab_run && !s.tab().colab_approved && s.tab().inflight.is_none());
+                s.action("Colab: Choose runtime", w, cx);
+                s.submit(Some("Make Local the default".into()), w, cx);
+                assert!(!Settings::load().default_colab && s.tab().colab_run);
+                for source in ["Drive", "Colab"] {
+                    s.cloud.browser.fixture(source);
+                    let _ = s.explorer(cx);
+                    assert!(!s.explorer_key("delete", w, cx));
+                }
+                s.action("Colab: Disconnect GPU", w, cx);
+                assert_eq!(s.cloud.target(), "Connect Colab");
+                s.action("Run", w, cx);
+                assert!(s.choices(cx).iter().any(|o| o == "Connect existing CPU"));
+                s.submit(None, w, cx);
+                assert!(s.tab().queue.is_empty() && s.tab().colab_run);
+                for lesson in ["Python basics", "Explore data", "Draw a plot"] {
+                    s.action("Commands", w, cx);
+                    assert!(s.choices(cx).iter().any(|o| o == "Get started"));
+                    s.submit(Some("Get started".into()), w, cx);
+                    assert!(s.choices(cx).iter().any(|o| o == lesson));
+                    s.submit(Some(lesson.into()), w, cx);
+                    let t = s.tab();
+                    assert!(t.path.is_none() && t.dirty && !t.colab_run && t.queue.is_empty());
+                    assert_eq!(t.book.cells.len(), 2);
+                    assert!(t.book.cells[0].source().contains(lesson));
+                    assert_eq!(t.book.cells[1].kind(), "code");
+                }
+            }
+        });
+    }).unwrap();
+    #[cfg(windows)]
+    remote_queue(&view, cx).await;
+    cx.update(|_, cx| {
         eprintln!("AXON EDIT PASS");
         cx.quit()
     })
     .unwrap()
+}
+
+#[cfg(windows)]
+async fn remote_queue(view: &Entity<Axon>, cx: &mut AsyncWindowContext) {
+    for scenario in ["error", "wait", "changed", "restart"] {
+        cx.update(|w, cx| {
+            view.update(cx, |s, cx| {
+                let mut book = Book::default();
+                book.cells = vec![
+                    Cell::new("code", scenario),
+                    Cell::new("markdown", "skip"),
+                    Cell::new("code", "last"),
+                ];
+                s.add(book, None, None);
+                s.cloud.fixture_queue();
+                s.current().colab_run = true;
+                s.action("Restart", w, cx);
+                assert_eq!(s.choices(cx)[0], "Cancel");
+                s.submit(None, w, cx);
+                assert!(!s.cloud.working());
+                s.action(
+                    if scenario == "restart" {
+                        "Restart and run all"
+                    } else {
+                        "Run all"
+                    },
+                    w,
+                    cx,
+                );
+                let choices = s.choices(cx);
+                assert_eq!(choices[0], "Cancel");
+                assert!(choices[1].contains("2 code cells"));
+                s.submit(Some(choices[1].clone()), w, cx);
+                assert!(s.cloud.working());
+                if scenario == "wait" {
+                    s.action("Close tab", w, cx);
+                    assert!(s.message.contains("Stop the running Colab cell"));
+                    s.action("Interrupt", w, cx);
+                }
+                if scenario == "changed" {
+                    s.current().book.cells[2].set("different");
+                }
+            })
+        })
+        .unwrap();
+        for _ in 0..100 {
+            if cx.update(|_, cx| !view.read(cx).cloud.working()).unwrap() {
+                break;
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(20))
+                .await;
+        }
+        cx.update(|_, cx| {
+            let s = view.read(cx);
+            assert!(!s.cloud.working() && s.cloud.connected());
+            let t = s.tab();
+            let cells = &t.book.cells;
+            assert_eq!(cells[0].outputs()[0]["text"], scenario);
+            assert_eq!(cells[0].data["execution_count"], 3);
+            assert_eq!(t.times.get(&cells[0].key), Some(&0.25));
+            assert!(cells[1].outputs().is_empty());
+            if scenario == "restart" {
+                assert_eq!(cells[2].outputs()[0]["text"], "last");
+            } else {
+                assert!(cells[2].outputs().is_empty());
+            }
+        })
+        .unwrap();
+    }
 }
 
 // Exercise the same Save, Reload and Recover actions a user invokes, with a
@@ -496,14 +732,25 @@ async fn conflicts(view: &Entity<Axon>, cx: &mut AsyncWindowContext, root: &Path
                     lines.iter().any(|l| l == "+local") && lines.iter().any(|l| l == "-external")
                 );
                 fs::write(&path, content("newer")).unwrap();
-                s.submit(Some("Keep snapshot and reload".into()), w, cx)
+                s.submit(Some("Keep snapshot and reload".into()), w, cx);
+                assert!(s.tab().saving);
             })
         })
         .unwrap();
-        cx.background_executor().timer(pause).await;
+        // Check the reload result before the periodic disk scan updates the status.
+        let deadline = Instant::now() + pause;
+        while cx.update(|_, cx| view.read(cx).tab().saving).unwrap() && Instant::now() < deadline {
+            cx.background_executor()
+                .timer(Duration::from_millis(10))
+                .await;
+        }
         cx.update(|w, cx| {
             view.update(cx, |s, cx| {
-                assert!(s.tab().dirty && s.message.contains("cancelled"));
+                assert!(
+                    s.tab().dirty && !s.tab().saving && s.message.contains("cancelled"),
+                    "{}",
+                    s.message
+                );
                 assert_eq!(s.tab().book.cells[0].source(), "local\n");
                 s.action("Reload from disk", w, cx)
             })

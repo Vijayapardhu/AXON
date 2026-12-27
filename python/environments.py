@@ -42,6 +42,7 @@ def run(args, timeout=300):
         timeout=timeout,
         env=env,
         stdin=subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
     )
     if result.returncode:
         raise ValueError(

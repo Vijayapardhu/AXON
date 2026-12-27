@@ -653,6 +653,7 @@ dependencies = [
  "axon-notebook",
  "base64 0.22.1",
  "dunce",
+ "embed-resource",
  "gpui-kit",
  "imagesize",
  "lsp-types",

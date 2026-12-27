@@ -6,7 +6,11 @@ type Page = (&'static str, &'static [(&'static str, usize)], &'static str);
 const PAGES: [Page; 6] = [
     (
         "Appearance",
-        &[("Theme", 0), ("Typography", 4), ("Notebook cells", 7)],
+        &[
+            ("Theme", 0),
+            ("Typography", if cfg!(windows) { 5 } else { 4 }),
+            ("Notebook cells", if cfg!(windows) { 8 } else { 7 }),
+        ],
         "color theme colors editor font family size corner corners radius syntax typography icons file folder",
     ),
     (
@@ -72,6 +76,8 @@ fn pages(query: &str) -> Vec<usize> {
         .filter_map(|(index, (name, _, terms))| {
             let mut keywords = format!("{} {terms}", name.to_lowercase());
             if index == 0 {
+                #[cfg(windows)]
+                keywords.push_str(" accent");
                 keywords.push(' ');
                 keywords.push_str(&theme::THEMES.join(" ").to_lowercase());
                 keywords.push(' ');
@@ -542,6 +548,22 @@ impl Axon {
                             "The theme used for the workspace, notebook editor and terminal.",
                             choose("Color theme", &cfg.theme, cx),
                         ))
+                        .map(|r| {
+                            #[cfg(windows)]
+                            let r = r.child(setting(
+                                "Accent color",
+                                "Highlight buttons, selections and focus across the workspace.",
+                                choose(
+                                    "Accent color",
+                                    theme::ACCENTS
+                                        .iter()
+                                        .find(|(_, c)| *c == cfg.primary)
+                                        .map_or("Custom", |(name, _)| *name),
+                                    cx,
+                                ),
+                            ));
+                            r
+                        })
                         .child(
                             setting(
                                 "Syntax Colors",
@@ -663,7 +685,8 @@ impl Axon {
                             r.child(label("No folders open", p.sub).pt_3())
                         })
                         .children(self.project.roots.iter().map(|root| {
-                            label(root.display().to_string(), p.text).pt_3().truncate()
+                            let title = ui::display_path(root);
+                            label(title, p.text).pt_3().truncate()
                         }));
                 }
                 3 => {
@@ -871,7 +894,14 @@ impl Axon {
             .flex()
             .items_center()
             .justify_center()
-            .child(modal)
+            .map(|r| {
+                #[cfg(windows)]
+                let (r, modal) = (
+                    r.child(backdrop("preferences-backdrop", cx)),
+                    modal.occlude(),
+                );
+                r.child(modal)
+            })
             .into_any_element()
     }
 }

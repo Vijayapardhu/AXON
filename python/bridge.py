@@ -161,7 +161,14 @@ class Bridge:
         else:
             env.pop("VIRTUAL_ENV", None)
         self.km.start_kernel(
-            stdout=subprocess.DEVNULL, stdin=subprocess.DEVNULL, env=env
+            stdout=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL,
+            env=env,
+            **(
+                {"creationflags": subprocess.CREATE_NO_WINDOW}
+                if os.name == "nt"
+                else {}
+            ),
         )
         self.client = self.km.client()
         self.client.start_channels()

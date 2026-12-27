@@ -20,8 +20,22 @@ pub fn venv_python(root: &Path) -> PathBuf {
     })
 }
 
+pub fn background_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+        let mut command = command;
+        command.creation_flags(CREATE_NO_WINDOW);
+        command
+    }
+    #[cfg(not(windows))]
+    command
+}
+
 pub fn python_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
-    let mut command = Command::new(program);
+    let mut command = background_command(program);
     if cfg!(windows) {
         command.args(["-X", "utf8"]);
     }
@@ -41,6 +55,12 @@ pub fn bridge_python() -> PathBuf {
             }
         }
         if let Some(prefix) = bin.parent() {
+            #[cfg(windows)]
+            if prefix.join("share/axon/installed.txt").is_file()
+                && let Some(local) = std::env::var_os("LOCALAPPDATA")
+            {
+                return venv_python(&Path::new(&local).join("AXON/runtime-313"));
+            }
             let venv = venv_python(&prefix.join("share/axon/venv"));
             if venv.is_file() {
                 return venv;
